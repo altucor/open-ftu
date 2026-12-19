@@ -103,10 +103,29 @@ static void packet_sizes(void) {
     CHECK_EQ(ftu_nominal_packet_frames(&acc, 1000, 8000), 1);   // would be 0: never an empty packet
 }
 
+static void ext_clock(void) {
+    uint8_t b[FTU_MEM_STATUS_LEN] = {0};
+    CHECK_EQ(ftu_capture_alt(FTU_CLOCK_INTERNAL), 1);
+    CHECK_EQ(ftu_capture_alt(FTU_CLOCK_SPDIF), 2);
+    b[52] = 0x00; b[53] = 0x01;                      // locked, 48 kHz
+    ftu_ext_clock c = ftu_ext_clock_decode(b);
+    CHECK(c.locked); CHECK_EQ(c.rate, 48000);
+    b[53] = 0x13;                                    // bit 12 set = no signal
+    c = ftu_ext_clock_decode(b);
+    CHECK(!c.locked); CHECK_EQ(c.rate, 96000);
+    b[53] = 0x02; c = ftu_ext_clock_decode(b);
+    CHECK(c.locked); CHECK_EQ(c.rate, 88200);
+    b[53] = 0x00; c = ftu_ext_clock_decode(b);
+    CHECK_EQ(c.rate, 44100);
+    memset(b, 0xff, sizeof b);                       // failed read pattern: not locked
+    CHECK(!ftu_ext_clock_decode(b).locked);
+}
+
 int main(void) {
     RUN(db_conversion);
     RUN(rates);
     RUN(setup_packets);
+    RUN(ext_clock);
     RUN(payloads);
     RUN(pcm);
     RUN(packet_sizes);

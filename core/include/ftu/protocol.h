@@ -13,6 +13,15 @@
 #define FTU_IFACE_MIDI       3
 #define FTU_ALT_STREAM       1        // 8ch S24_3LE
 
+// Clock source. The capture interface has two identical alt settings: alt 1 runs the device on its
+// internal clock, alt 2 makes it follow the S/PDIF input (this is how the Windows driver switches).
+// In S/PDIF mode the host does not set the sample rate: the device reports lock and the incoming
+// rate in the GET_MEM status block (ftu_ext_clock_decode in requests.h).
+#define FTU_CLOCK_INTERNAL   0
+#define FTU_CLOCK_SPDIF      1
+#define FTU_ALT_CAPTURE_SPDIF 2
+static inline uint8_t ftu_capture_alt(int clock) { return clock == FTU_CLOCK_SPDIF ? FTU_ALT_CAPTURE_SPDIF : FTU_ALT_STREAM; }
+
 #define FTU_EP_PLAYBACK      0x01     // ISO OUT, adaptive
 #define FTU_EP_CAPTURE       0x81     // ISO IN, async (clock master)
 

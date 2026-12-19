@@ -46,10 +46,24 @@ static inline ftu_setup ftu_setup_rate(int get, uint8_t ep) {
     return s;
 }
 
-// Experimental 54-byte status block seen in the old kext.
+// 54-byte status block (GET_MEM). The old kext and the Windows driver both read it.
+#define FTU_MEM_STATUS_LEN 54
 static inline ftu_setup ftu_setup_mem_status(void) {
-    ftu_setup s = { FTU_RT_IFACE_IN, UAC_GET_MEM, 0x0100, 0x0504, 54 };
+    ftu_setup s = { FTU_RT_IFACE_IN, UAC_GET_MEM, 0x0100, 0x0504, FTU_MEM_STATUS_LEN };
     return s;
+}
+
+// External (S/PDIF) clock state from the status block: the little-endian word at bytes 52..53.
+// Bit 12 clear = a valid S/PDIF signal is present; bits 8..9 = its rate (44.1 / 48 / 88.2 / 96 kHz).
+typedef struct {
+    int      locked;
+    uint32_t rate;      // rate of the incoming signal; meaningful only when locked
+} ftu_ext_clock;
+static inline ftu_ext_clock ftu_ext_clock_decode(const uint8_t b[FTU_MEM_STATUS_LEN]) {
+    static const uint32_t rates[4] = { 44100, 48000, 88200, 96000 };
+    uint16_t w = (uint16_t)(b[52] | (b[53] << 8));
+    ftu_ext_clock c = { !(w & 0x1000), rates[(w >> 8) & 3] };
+    return c;
 }
 
 static inline void ftu_rate_encode(uint32_t rate, uint8_t b[3]) {
