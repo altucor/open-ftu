@@ -100,6 +100,13 @@ static int cmd_rate(ctx *c, int argc, char **argv) {
         long r;
         if (parse_long(argv[0], 0, 1000000, &r) || !ftu_rate_supported((uint32_t)r))
             return fail(c, "unsupported rate '%s' (44100, 48000, 88200 or 96000)", argv[0]);
+        ftuctl_info i;
+        if (ftuctl_be_info(&i, c->msg, sizeof c->msg)) return be_fail(c);
+        if (i.clock == 1 && i.sample_rate != (double)r) {
+            char hz[32];
+            snprintf(hz, sizeof hz, "%.0f", i.sample_rate);
+            return fail(c, "the clock is S/PDIF, so the rate follows the input (%s Hz). Run 'ftu-ctl clock internal' first.", hz);
+        }
         if (ftuctl_be_set_rate((double)r, c->msg, sizeof c->msg)) return be_fail(c);
     }
     ftuctl_info i;
@@ -133,8 +140,10 @@ static int cmd_clock(ctx *c, int argc, char **argv) {
     if (ftuctl_be_info(&i, c->msg, sizeof c->msg)) return be_fail(c);
     if (i.clock < 0) return fail(c, "the installed driver has no clock source setting%s", "");
     fprintf(c->out, "clock: %s, sample rate %.0f Hz\n", i.clock ? "S/PDIF" : "internal", i.sample_rate);
-    if (i.spdif_locked) fprintf(c->out, "S/PDIF input: locked, %d Hz\n", i.spdif_rate);
-    else fprintf(c->out, "S/PDIF input: no signal\n");
+    // The device reports the input's rate only while it runs on the S/PDIF clock.
+    if (!i.spdif_locked) fprintf(c->out, "S/PDIF input: no signal\n");
+    else if (i.clock == 1) fprintf(c->out, "S/PDIF input: locked, %d Hz\n", i.spdif_rate);
+    else fprintf(c->out, "S/PDIF input: signal present\n");
     return 0;
 }
 

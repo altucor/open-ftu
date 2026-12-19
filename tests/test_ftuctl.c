@@ -77,6 +77,7 @@ static void rate_and_buffer(void) {
     CHECK_EQ(run("clock spdif"), 0);
     CHECK_EQ(g_clock, 1);
     CHECK(strstr(out, "S/PDIF") && strstr(out, "locked, 44100 Hz"));
+    CHECK_EQ(run("rate 48000"), 2);                  // S/PDIF sets the rate
     CHECK_EQ(run("clock word"), 2);
     CHECK_EQ(run("clock internal"), 0);
     CHECK_EQ(g_clock, 0);
