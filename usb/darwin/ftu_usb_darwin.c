@@ -303,6 +303,7 @@ void ftu_stream_default_config(ftu_stream_config *c) {
     c->packets_per_xfer = 8;     // 1 ms per transfer
     c->out_prime = 5;            // 5 ms playback lead (tolerates ~3 ms scheduling stalls)
     c->realtime_thread = 1;
+    c->clock_source = FTU_CLOCK_INTERNAL;
     const char *e;
     if ((e = getenv("FTU_XFERS")) && atoi(e) > 0) c->transfers = (uint32_t)atoi(e);
     if ((e = getenv("FTU_PKTS")) && atoi(e) > 0) c->packets_per_xfer = (uint32_t)atoi(e);
@@ -534,14 +535,15 @@ int ftu_stream_start(ftu_dev *d, uint32_t rate, const ftu_stream_config *cfg) {
 
     IOReturn kr;
     if ((kr = (*d->intf[FTU_IFACE_PLAYBACK])->SetAlternateInterface(d->intf[FTU_IFACE_PLAYBACK], FTU_ALT_STREAM))) return (int)kr;
-    if ((kr = (*d->intf[FTU_IFACE_CAPTURE])->SetAlternateInterface(d->intf[FTU_IFACE_CAPTURE], FTU_ALT_STREAM))) return (int)kr;
+    const int spdif = d->cfg.clock_source == FTU_CLOCK_SPDIF;
+    if ((kr = (*d->intf[FTU_IFACE_CAPTURE])->SetAlternateInterface(d->intf[FTU_IFACE_CAPTURE], ftu_capture_alt(d->cfg.clock_source)))) return (int)kr;
     int r;
-    if ((r = ftu_set_rate(d, rate))) return r;
+    if (!spdif && (r = ftu_set_rate(d, rate))) return r;    // on S/PDIF the device takes the rate from the input
     if (find_pipe(d->intf[FTU_IFACE_CAPTURE], FTU_EP_CAPTURE, &d->in_pipe, &d->in_maxpkt) ||
         find_pipe(d->intf[FTU_IFACE_PLAYBACK], FTU_EP_PLAYBACK, &d->out_pipe, &d->out_maxpkt)) return (int)kIOReturnNotFound;
     if (d->verbose)
-        fprintf(stderr, "ftu: native backend, rate %u, maxpkt in %d out %d, %u transfers x %u packets, playback lead %u ms, schedule-ahead %llu ms\n",
-                rate, d->in_maxpkt, d->out_maxpkt, d->cfg.transfers, d->cfg.packets_per_xfer, d->cfg.out_prime * d->cfg.packets_per_xfer / 8, (unsigned long long)d->ahead);
+        fprintf(stderr, "ftu: native backend, rate %u (%s clock), maxpkt in %d out %d, %u transfers x %u packets, playback lead %u ms, schedule-ahead %llu ms\n",
+                rate, spdif ? "S/PDIF" : "internal", d->in_maxpkt, d->out_maxpkt, d->cfg.transfers, d->cfg.packets_per_xfer, d->cfg.out_prime * d->cfg.packets_per_xfer / 8, (unsigned long long)d->ahead);
 
     free(d->cap_ring); free(d->play_ring);
     d->cap_ring = calloc((size_t)rf * FTU_CHANNELS, sizeof(float));

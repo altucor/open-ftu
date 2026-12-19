@@ -211,6 +211,7 @@ void ftu_stream_default_config(ftu_stream_config *c) {
     c->packets_per_xfer = 8;
     c->out_prime = 8;   // must stay well above 4 ms: libusb-darwin schedules a late transfer at now+4 frames, which leaves a gap
     c->realtime_thread = 1;
+    c->clock_source = FTU_CLOCK_INTERNAL;
     // Tuning knobs for experiments: FTU_XFERS, FTU_PKTS, FTU_PRIME
     const char *e;
     if ((e = getenv("FTU_XFERS")) && atoi(e) > 0) c->transfers = (uint32_t)atoi(e);
@@ -399,11 +400,13 @@ int ftu_stream_start(ftu_dev *d, uint32_t rate, const ftu_stream_config *cfg) {
 
     int r;
     if ((r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_PLAYBACK, FTU_ALT_STREAM)) < 0) return r;
-    if ((r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, FTU_ALT_STREAM)) < 0) return r;
-    if ((r = ftu_set_rate(d, rate)) < 0) return r;
+    const uint8_t cap_alt = ftu_capture_alt(d->cfg.clock_source);
+    if ((r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, cap_alt)) < 0) return r;
+    // On S/PDIF the device takes the rate from the input, so it is not set.
+    if (d->cfg.clock_source != FTU_CLOCK_SPDIF && (r = ftu_set_rate(d, rate)) < 0) return r;
 
     int interval = 1;
-    ep_info(d, FTU_IFACE_CAPTURE, FTU_ALT_STREAM, FTU_EP_CAPTURE, &interval);
+    ep_info(d, FTU_IFACE_CAPTURE, cap_alt, FTU_EP_CAPTURE, &interval);
     if (interval < 1) interval = 1;
     if (interval > 4) interval = 4;
     d->pkts_per_ms = 8 >> (interval - 1);   // high speed: 2^(bInterval-1) microframes per packet

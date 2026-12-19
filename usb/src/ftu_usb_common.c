@@ -7,6 +7,13 @@ int ftu_ctl_write(void *dev, uint8_t unit, uint8_t sel, uint8_t ch, const void *
     return ftu_ctl_set((ftu_dev *)dev, unit, sel, ch, data, len);
 }
 
+int ftu_get_ext_clock(ftu_dev *d, ftu_ext_clock *c) {
+    uint8_t b[FTU_MEM_STATUS_LEN];
+    int r = ftu_get_mem_status(d, b);
+    if (!r) *c = ftu_ext_clock_decode(b);
+    return r;
+}
+
 int ftu_matrix_set(ftu_dev *d, int out, int in, int16_t raw) {
     uint8_t b[2];
     ftu_le16_encode(raw, b);

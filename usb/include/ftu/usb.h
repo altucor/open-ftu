@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "ftu/protocol.h"
+#include "ftu/requests.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,6 +21,8 @@ typedef struct {
     uint32_t packets_per_xfer;   // ISO packets per transfer (default 8 = 1 ms at bInterval 1)
     uint32_t out_prime;          // OUT transfers queued before playback follows capture (default 8 = 8 ms playback lead)
     int      realtime_thread;    // try to give the USB event thread real-time priority
+    int      clock_source;       // FTU_CLOCK_INTERNAL (default) or FTU_CLOCK_SPDIF: in S/PDIF mode the
+                                 // capture interface runs alt 2 and the rate is not set (the device follows the input)
 } ftu_stream_config;
 
 // --- device -----------------------------------------------------------------
@@ -41,7 +44,8 @@ int  ftu_matrix_set(ftu_dev *d, int out /*1..8*/, int in /*1..16, 9..16 = DAW*/,
 int  ftu_matrix_get(ftu_dev *d, int out, int in, int16_t *raw);
 // DAW channel n -> output n at 0 dB, analog inputs -> outputs muted, FX sends muted.
 int  ftu_mixer_init_default(ftu_dev *d);
-int  ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]);   // experimental (GET_MEM seen in kext)
+int  ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]);   // GET_MEM status block (see requests.h)
+int  ftu_get_ext_clock(ftu_dev *d, ftu_ext_clock *c);   // S/PDIF lock and rate, decoded from the status block
 
 // --- streaming --------------------------------------------------------------
 void ftu_stream_default_config(ftu_stream_config *c);
