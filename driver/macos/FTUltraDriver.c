@@ -893,6 +893,20 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             if (out) { UInt32 m = cap / sizeof(AudioObjectID); if (m < n) n = m; memcpy(out, ids, n * sizeof(AudioObjectID)); *outSize = n * sizeof(AudioObjectID); }
             return 0;
         }
+        case kAudioObjectPropertyElementName: {   // channel names; 7/8 double as S/PDIF
+            if (!in && !outScope) return kAudioHardwareUnknownPropertyError;
+            UInt32 e = a->mElement;
+            if (e < 1 || e > FTU_CHANNELS) return kAudioHardwareUnknownPropertyError;
+            *outSize = sizeof(CFStringRef);
+            if (out) {
+                if (cap < sizeof(CFStringRef)) return kAudioHardwareBadPropertySizeError;
+                const char *dir = in ? "Input" : "Output";
+                *(CFStringRef *)out = e >= 7
+                    ? CFStringCreateWithFormat(NULL, NULL, CFSTR("%s %u / S/PDIF %s"), dir, (unsigned)e, e == 7 ? "L" : "R")
+                    : CFStringCreateWithFormat(NULL, NULL, CFSTR("%s %u"), dir, (unsigned)e);   // caller releases
+            }
+            return 0;
+        }
         case kAudioDevicePropertyPreferredChannelsForStereo: {
             *outSize = 2 * sizeof(UInt32);
             if (out) { if (cap < 2 * sizeof(UInt32)) return kAudioHardwareBadPropertySizeError; ((UInt32 *)out)[0] = 1; ((UInt32 *)out)[1] = 2; }
