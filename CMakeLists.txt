@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # Version: SemVer x.y.z, set from the git tag in CI (-DFTU_VERSION=1.2.3), otherwise this default.
 # Every binary, the app and the installer also carry the short commit hash as SemVer build
 # metadata: FTU_VERSION_FULL = 1.0.0+abc1234 (+dirty when built with uncommitted changes).
-set(FTU_VERSION "1.0.1" CACHE STRING "open-ftu version (x.y.z, SemVer)")
+set(FTU_VERSION "1.0.2" CACHE STRING "open-ftu version (x.y.z, SemVer)")
 set(FTU_BUILD_NUMBER "1" CACHE STRING "Build number for bundle versions")
 project(open-ftu VERSION ${FTU_VERSION} LANGUAGES C)
 include(cmake/FtuVersion.cmake)
