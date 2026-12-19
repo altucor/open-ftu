@@ -200,6 +200,17 @@ int ftu_ctl_get(ftu_dev *d, uint8_t req, uint8_t unit, uint8_t sel, uint8_t ch, 
     return ctl(d, ftu_setup_unit(req, unit, sel, ch, len), data);
 }
 
+int ftu_select_clock(ftu_dev *d, int clock, uint32_t rate) {
+    if (atomic_load(&d->running)) return LIBUSB_ERROR_BUSY;
+    if (clock != FTU_CLOCK_SPDIF) return ftu_set_rate(d, rate);
+    int r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, FTU_ALT_CAPTURE_SPDIF);
+    if (r < 0) return r;
+    struct timespec ts = { 0, 20 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, 0);
+    return r < 0 ? r : 0;
+}
+
 int ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]) { return ctl(d, ftu_setup_mem_status(), buf); }
 
 // ---------------------------------------------------------------------------

@@ -292,6 +292,16 @@ int ftu_ctl_set(ftu_dev *d, uint8_t unit, uint8_t sel, uint8_t ch, const void *d
 int ftu_ctl_get(ftu_dev *d, uint8_t req, uint8_t unit, uint8_t sel, uint8_t ch, void *data, uint16_t len) {
     return ctl(d, ftu_setup_unit(req, unit, sel, ch, len), data);
 }
+int ftu_select_clock(ftu_dev *d, int clock, uint32_t rate) {
+    if (atomic_load(&d->running)) return (int)kIOReturnBusy;
+    if (clock != FTU_CLOCK_SPDIF) return ftu_set_rate(d, rate);
+    IntfIf i = d->intf[FTU_IFACE_CAPTURE];
+    IOReturn kr = (*i)->SetAlternateInterface(i, FTU_ALT_CAPTURE_SPDIF);
+    if (kr) return (int)kr;
+    usleep(20000);
+    return (int)(*i)->SetAlternateInterface(i, 0);
+}
+
 int ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]) { return ctl(d, ftu_setup_mem_status(), buf); }
 
 // ---------------------------------------------------------------------------

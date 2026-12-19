@@ -46,6 +46,10 @@ int  ftu_matrix_get(ftu_dev *d, int out, int in, int16_t *raw);
 int  ftu_mixer_init_default(ftu_dev *d);
 int  ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]);   // GET_MEM status block (see requests.h)
 int  ftu_get_ext_clock(ftu_dev *d, ftu_ext_clock *c);   // S/PDIF lock and rate, decoded from the status block
+// Puts the device on a clock while no stream runs. The status block's rate is the rate the device
+// runs at, so on S/PDIF this is what makes it pick up (and report) the input's rate: it briefly
+// selects the S/PDIF capture alt setting. Read ftu_get_ext_clock ~100 ms later. Internal: sets `rate`.
+int  ftu_select_clock(ftu_dev *d, int clock, uint32_t rate);
 
 // --- streaming --------------------------------------------------------------
 void ftu_stream_default_config(ftu_stream_config *c);
