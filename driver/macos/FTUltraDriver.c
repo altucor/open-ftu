@@ -4,7 +4,8 @@
 //
 // Object tree:
 //   kObjectID_PlugIn (1)  -> kObjectID_Device (2) -> input stream (3), output stream (4),
-//                                                   volume (5, 6) and mute (7, 8) of outputs 1/2
+//                                                   volume (5, 6) and mute (7, 8) of outputs 1/2,
+//                                                   clock source selector (9)
 //
 // Clock: the device's capture endpoint is the master. HAL sample time == absolute
 // capture frame index; GetZeroTimeStamp is derived from (frames, host time) anchors
@@ -40,6 +41,7 @@ enum {
     kObjectID_VolumeOut2 = 6,     // output scope, element 2
     kObjectID_MuteOut1 = 7,
     kObjectID_MuteOut2 = 8,
+    kObjectID_ClockSource = 9,    // Internal / S/PDIF
 };
 
 #define kDeviceUID   "FTUltra8R_UID"
@@ -156,6 +158,26 @@ static int ControlChannel(AudioObjectID id) { return (id == kObjectID_VolumeOut2
 
 static const Float64 kRates[] = { 44100.0, 48000.0, 88200.0, 96000.0 };
 #define kNumRates (sizeof(kRates) / sizeof(kRates[0]))
+static bool RateSupported(Float64 r) { for (UInt32 i = 0; i < kNumRates; i++) if (kRates[i] == r) return true; return false; }
+
+// Clock source (FTU_CLOCK_*), saved to plug-in storage. On S/PDIF the device follows the input,
+// so the rate does too: the input's rate while locked, 48 kHz without a signal (as on Windows).
+#define kClockKey CFSTR("clock_source")
+static UInt32 gClock = FTU_CLOCK_INTERNAL;   // guarded by gLock
+static int gPendingClock = -1;               // guarded by gLock, -1 = none
+static atomic_bool gExtLocked;               // S/PDIF input state, polled every second
+static _Atomic uint32_t gExtRate;
+static const UInt32 kClockItems[2] = { 'int ', 'spdf' };    // selector item IDs, index = FTU_CLOCK_*
+static Float64 SpdifRate(void) {
+    Float64 r = atomic_load(&gExtLocked) ? (Float64)atomic_load(&gExtRate) : 48000.0;
+    return RateSupported(r) ? r : 48000.0;
+}
+// Rates the device can run at now: all of them on the internal clock, only the current one on S/PDIF.
+static UInt32 RateList(Float64 out[kNumRates]) {
+    if (gClock == FTU_CLOCK_SPDIF) { out[0] = gSampleRate; return 1; }
+    memcpy(out, kRates, sizeof(kRates));
+    return kNumRates;
+}
 
 static void UpdateTicksPerFrame(void) {
     mach_timebase_info_data_t tb; mach_timebase_info(&tb);
@@ -172,6 +194,7 @@ static void StreamConfig(ftu_stream_config *c) {
     if (prime < 1) prime = 1;
     if (prime > c->transfers - 2) prime = c->transfers - 2;
     c->out_prime = prime;
+    c->clock_source = (int)gClock;
 }
 
 // Extra frames the OUT path has queued ahead of "now": primed transfers * packets / 8 packets-per-ms.
@@ -196,7 +219,16 @@ static void LoadSettings(void) {
             for (UInt32 i = 0; i < kNumRates; i++) if (kRates[i] == r) gSampleRate = r;
         CFRelease(v);
     }
-    LOG("FTUltra: USB buffer %u ms, rate %.0f Hz", gUsbBufferMs, gSampleRate);
+    if (gHost->CopyFromStorage(gHost, kClockKey, &v) == 0 && v) {
+        SInt32 c = 0;
+        if (CFGetTypeID(v) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)v, kCFNumberSInt32Type, &c) &&
+            (c == FTU_CLOCK_INTERNAL || c == FTU_CLOCK_SPDIF))
+            gClock = (UInt32)c;
+        CFRelease(v);
+    }
+    if (gClock == FTU_CLOCK_SPDIF) gSampleRate = 48000.0;   // until the input is seen
+    LOG("FTUltra: USB buffer %u ms, rate %.0f Hz, %{public}s clock", gUsbBufferMs, gSampleRate,
+        gClock == FTU_CLOCK_SPDIF ? "S/PDIF" : "internal");
 
     ftu_mix_defaults(&gMix);
     v = NULL;
@@ -310,7 +342,7 @@ static int StartStreamLocked(ftu_dev *d) {
 }
 
 static void DeviceArrived(ftu_dev *d) {
-    ftu_set_rate(d, (uint32_t)gSampleRate);                 // device boots at its own rate; keep ours
+    if (gClock == FTU_CLOCK_INTERNAL) ftu_set_rate(d, (uint32_t)gSampleRate);   // device boots at its own rate; keep ours
     pthread_mutex_lock(&gLock);
     gDev = d;
     gIOClients = 0;
@@ -336,6 +368,63 @@ static void DeviceGone(void) {
     pthread_mutex_lock(&gUsbCtlLock);                       // and any mixer request
     if (d) ftu_close(d);
     pthread_mutex_unlock(&gUsbCtlLock);
+}
+
+// Custom device properties for the clock (see the property section): 'fclk' source, 'fcls' S/PDIF status.
+#define kFTUPropertyClock       'fclk'
+#define kFTUPropertyClockStatus 'fcls'
+
+static void NotifyClock(bool rates) {
+    if (!gHost) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        AudioObjectPropertyAddress dev[4] = {
+            { kFTUPropertyClock, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+            { kFTUPropertyClockStatus, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+            { kAudioDevicePropertyAvailableNominalSampleRates, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+            { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain } };
+        gHost->PropertiesChanged(gHost, kObjectID_Device, rates ? 4 : 2, dev);
+        AudioObjectPropertyAddress sel = { kAudioSelectorControlPropertyCurrentItem, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        gHost->PropertiesChanged(gHost, kObjectID_ClockSource, 1, &sel);
+        if (rates) {
+            AudioObjectPropertyAddress f[2] = {
+                { kAudioStreamPropertyAvailableVirtualFormats, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+                { kAudioStreamPropertyAvailablePhysicalFormats, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain } };
+            gHost->PropertiesChanged(gHost, kObjectID_StreamIn, 2, f);
+            gHost->PropertiesChanged(gHost, kObjectID_StreamOut, 2, f);
+        }
+    });
+}
+
+// On S/PDIF, ask the HAL for a rate change when the input's rate (or lock) changes.
+static void FollowExtClock(void) {
+    bool request = false;
+    pthread_mutex_lock(&gLock);
+    if (gClock == FTU_CLOCK_SPDIF && gPendingClock < 0) {
+        Float64 want = SpdifRate();
+        if (want != gSampleRate && want != gPendingRate) { gPendingRate = want; request = true; }
+    }
+    pthread_mutex_unlock(&gLock);
+    if (request && gHost) {
+        LOG("FTUltra: S/PDIF clock, following the input to %.0f Hz", SpdifRate());
+        gHost->RequestDeviceConfigurationChange(gHost, kObjectID_Device, 0, NULL);
+    }
+}
+
+// Reads the S/PDIF input state (every second, from the watch thread).
+static void PollExtClock(void) {
+    pthread_mutex_lock(&gUsbCtlLock);
+    ftu_dev *d = gDev;
+    ftu_ext_clock c = { 0, 0 };
+    int r = d ? ftu_get_ext_clock(d, &c) : -1;
+    pthread_mutex_unlock(&gUsbCtlLock);
+    if (r) return;
+    bool lockChanged = atomic_exchange(&gExtLocked, c.locked != 0) != (c.locked != 0);
+    bool rateChanged = atomic_exchange(&gExtRate, c.rate) != c.rate;
+    if (lockChanged || (c.locked && rateChanged)) {
+        LOG("FTUltra: S/PDIF input %{public}s, %u Hz", c.locked ? "locked" : "no signal", c.rate);
+        NotifyClock(false);
+    }
+    FollowExtClock();
 }
 
 // Release lease: a test tool (ftu-loopback --mode usb) can ask the driver to let go of the USB
@@ -368,6 +457,7 @@ static void *WatchThread(void *arg) {
                 if (++failures >= 3) { DeviceGone(); failures = 0; }
             } else failures = 0;
         }
+        PollExtClock();
         SaveMixerIfDirty();
         SaveVolumeIfDirty();
         {   // USB health: log whenever an error or late-transfer counter moves (each one is an audible glitch)
@@ -496,16 +586,30 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
     if (id != kObjectID_Device) return kAudioHardwareBadObjectError;
     pthread_mutex_lock(&gLock);
     ftu_dev *dev = gDev;
-    bool change = gPendingRate > 0 || gPendingUsbBufferMs;
+    bool change = gPendingRate > 0 || gPendingUsbBufferMs || gPendingClock >= 0;
     // Stop a running stream, apply the changes, then restart it, so a rate or USB buffer change
     // works while apps are playing. The HAL re-reads latency/safety offsets afterwards.
     bool restart = change && dev && ftu_stream_running(dev);
     if (restart) ftu_stream_stop(dev);
+    bool clockChanged = false;
+    if (gPendingClock >= 0) {
+        clockChanged = (UInt32)gPendingClock != gClock;
+        gClock = (UInt32)gPendingClock;
+        gPendingClock = -1;
+        if (gClock == FTU_CLOCK_SPDIF) {
+            Float64 r = SpdifRate();
+            if (r != gSampleRate) gPendingRate = r;
+        } else if (dev && gPendingRate <= 0) {
+            int r = ftu_set_rate(dev, (uint32_t)gSampleRate);   // the device was following the input
+            if (r) LOG("FTUltra: set rate failed %{public}s", ftu_strerror(r));
+        }
+        LOG("FTUltra: clock source now %{public}s", gClock == FTU_CLOCK_SPDIF ? "S/PDIF" : "internal");
+    }
     if (gPendingRate > 0) {
         gSampleRate = gPendingRate;
         gPendingRate = 0;
         UpdateTicksPerFrame();
-        if (dev) {
+        if (dev && gClock == FTU_CLOCK_INTERNAL) {
             int r = ftu_set_rate(dev, (uint32_t)gSampleRate);
             if (r) LOG("FTUltra: set rate failed %{public}s", ftu_strerror(r));
         }
@@ -519,11 +623,12 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
     if (restart) StartStreamLocked(dev);
     if (change) gTimeStampSeed++;
     pthread_mutex_unlock(&gLock);
+    if (clockChanged) NotifyClock(true);
     return 0;
 }
 static OSStatus FTU_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef d, AudioObjectID id, UInt64 a, void *i) {
     (void)d; (void)id; (void)a; (void)i;
-    pthread_mutex_lock(&gLock); gPendingRate = 0; gPendingUsbBufferMs = 0; pthread_mutex_unlock(&gLock);
+    pthread_mutex_lock(&gLock); gPendingRate = 0; gPendingUsbBufferMs = 0; gPendingClock = -1; pthread_mutex_unlock(&gLock);
     return 0;
 }
 
@@ -551,6 +656,10 @@ static AudioStreamBasicDescription StreamFormat(Float64 rate) {
 // Custom device property (read-only): 16 peak levels (linear 0..1) since the last read; reading resets.
 #define kFTUPropertyMeters 'fmtr'
 
+// 'fclk' (read/write): clock source as a CFNumber, 0 = internal, 1 = S/PDIF. The standard clock
+// source selector (object 9) does the same for Audio MIDI Setup.
+// 'fcls' (read-only): S/PDIF input state, { locked = bool, rate = Hz }.
+
 // Custom plug-in property: seconds the driver keeps the USB device released (0 = take it back now).
 #define kFTUPropertyRelease 'frel'
 #define kFTUReleaseMaxSec   3600
@@ -569,7 +678,9 @@ static OSStatus FTU_IsPropertySettable(AudioServerPlugInDriverRef drv, AudioObje
                                        a->mSelector == kFTUPropertyUsbBufferMs || a->mSelector == kFTUPropertyMixer)) ||
            (IsStream(id) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat)) ||
            (IsVolume(id) && (a->mSelector == kAudioLevelControlPropertyScalarValue || a->mSelector == kAudioLevelControlPropertyDecibelValue)) ||
-           (IsMute(id) && a->mSelector == kAudioBooleanControlPropertyValue);
+           (IsMute(id) && a->mSelector == kAudioBooleanControlPropertyValue) ||
+           (id == kObjectID_Device && a->mSelector == kFTUPropertyClock) ||
+           (id == kObjectID_ClockSource && a->mSelector == kAudioSelectorControlPropertyCurrentItem);
     return 0;
 }
 
@@ -650,21 +761,24 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         case kAudioDevicePropertyNominalSampleRate: RET_SCALAR(Float64, gSampleRate);
         case kAudioDevicePropertyRelatedDevices: RET_SCALAR(AudioObjectID, kObjectID_Device);
         case kAudioObjectPropertyControlList: {
-            static const AudioObjectID ids[4] = { kObjectID_VolumeOut1, kObjectID_VolumeOut2, kObjectID_MuteOut1, kObjectID_MuteOut2 };
-            UInt32 n = 4;
+            static const AudioObjectID ids[5] = { kObjectID_VolumeOut1, kObjectID_VolumeOut2, kObjectID_MuteOut1, kObjectID_MuteOut2,
+                                                  kObjectID_ClockSource };
+            UInt32 n = 5;
             *outSize = n * sizeof(AudioObjectID);
             if (out) { UInt32 m = cap / sizeof(AudioObjectID); if (m < n) n = m; memcpy(out, ids, n * sizeof(AudioObjectID)); *outSize = n * sizeof(AudioObjectID); }
             return 0;
         }
         case kAudioObjectPropertyCustomPropertyInfoList: {
-            static const AudioServerPlugInCustomPropertyInfo info[3] = {
+            static const AudioServerPlugInCustomPropertyInfo info[5] = {
                 { kFTUPropertyUsbBufferMs, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMixer, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMeters, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kFTUPropertyClock, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kFTUPropertyClockStatus, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
             };
             *outSize = sizeof(info);
             if (out) {
-                UInt32 n = cap / sizeof(info[0]); if (n > 3) n = 3;
+                UInt32 n = cap / sizeof(info[0]); if (n > 5) n = 5;
                 memcpy(out, info, n * sizeof(info[0]));
                 *outSize = n * sizeof(info[0]);
             }
@@ -695,6 +809,30 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             }
             return 0;
         }
+        case kFTUPropertyClock: {
+            *outSize = sizeof(CFPropertyListRef);
+            if (out) {
+                if (cap < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+                pthread_mutex_lock(&gLock);
+                SInt32 c = gPendingClock >= 0 ? gPendingClock : (SInt32)gClock;
+                pthread_mutex_unlock(&gLock);
+                *(CFPropertyListRef *)out = CFNumberCreate(NULL, kCFNumberSInt32Type, &c);   // caller releases
+            }
+            return 0;
+        }
+        case kFTUPropertyClockStatus: {
+            *outSize = sizeof(CFPropertyListRef);
+            if (out) {
+                if (cap < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+                SInt32 r = (SInt32)atomic_load(&gExtRate);
+                CFNumberRef n = CFNumberCreate(NULL, kCFNumberSInt32Type, &r);
+                const void *k[2] = { CFSTR("locked"), CFSTR("rate") };
+                const void *v[2] = { atomic_load(&gExtLocked) ? kCFBooleanTrue : kCFBooleanFalse, n };
+                *(CFPropertyListRef *)out = CFDictionaryCreate(NULL, k, v, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+                CFRelease(n);
+            }
+            return 0;
+        }
         case kFTUPropertyUsbBufferMs: {
             *outSize = sizeof(CFPropertyListRef);
             if (out) {
@@ -705,23 +843,25 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             return 0;
         }
         case kAudioDevicePropertyAvailableNominalSampleRates: {
-            *outSize = (UInt32)(kNumRates * sizeof(AudioValueRange));
+            Float64 rates[kNumRates]; UInt32 nr = RateList(rates);
+            *outSize = (UInt32)(nr * sizeof(AudioValueRange));
             if (out) {
-                UInt32 n = cap / sizeof(AudioValueRange); if (n > kNumRates) n = kNumRates;
-                for (UInt32 i = 0; i < n; i++) ((AudioValueRange *)out)[i] = (AudioValueRange){ kRates[i], kRates[i] };
+                UInt32 n = cap / sizeof(AudioValueRange); if (n > nr) n = nr;
+                for (UInt32 i = 0; i < n; i++) ((AudioValueRange *)out)[i] = (AudioValueRange){ rates[i], rates[i] };
                 *outSize = n * sizeof(AudioValueRange);
             }
             return 0;
         }
         case kAudioObjectPropertyOwnedObjects:
         case kAudioDevicePropertyStreams: {
-            AudioObjectID ids[6]; UInt32 n = 0;
+            AudioObjectID ids[7]; UInt32 n = 0;
             if (!outScope) ids[n++] = kObjectID_StreamIn;    // global or input scope
             if (!in) ids[n++] = kObjectID_StreamOut;         // global or output scope
             if (a->mSelector == kAudioObjectPropertyOwnedObjects && !in) {
                 ids[n++] = kObjectID_VolumeOut1; ids[n++] = kObjectID_VolumeOut2;
                 ids[n++] = kObjectID_MuteOut1;   ids[n++] = kObjectID_MuteOut2;
             }
+            if (a->mSelector == kAudioObjectPropertyOwnedObjects && !in && !outScope) ids[n++] = kObjectID_ClockSource;
             *outSize = n * sizeof(AudioObjectID);
             if (out) { UInt32 m = cap / sizeof(AudioObjectID); if (m < n) n = m; memcpy(out, ids, n * sizeof(AudioObjectID)); *outSize = n * sizeof(AudioObjectID); }
             return 0;
@@ -765,13 +905,14 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         case kAudioStreamPropertyPhysicalFormat: RET_SCALAR(AudioStreamBasicDescription, StreamFormat(gSampleRate));
         case kAudioStreamPropertyAvailableVirtualFormats:
         case kAudioStreamPropertyAvailablePhysicalFormats: {
-            *outSize = (UInt32)(kNumRates * sizeof(AudioStreamRangedDescription));
+            Float64 rates[kNumRates]; UInt32 nr = RateList(rates);
+            *outSize = (UInt32)(nr * sizeof(AudioStreamRangedDescription));
             if (out) {
-                UInt32 n = cap / sizeof(AudioStreamRangedDescription); if (n > kNumRates) n = kNumRates;
+                UInt32 n = cap / sizeof(AudioStreamRangedDescription); if (n > nr) n = nr;
                 for (UInt32 i = 0; i < n; i++) {
                     AudioStreamRangedDescription *r = &((AudioStreamRangedDescription *)out)[i];
-                    r->mFormat = StreamFormat(kRates[i]);
-                    r->mSampleRateRange = (AudioValueRange){ kRates[i], kRates[i] };
+                    r->mFormat = StreamFormat(rates[i]);
+                    r->mSampleRateRange = (AudioValueRange){ rates[i], rates[i] };
                 }
                 *outSize = n * sizeof(AudioStreamRangedDescription);
             }
@@ -812,6 +953,38 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         }
         return kAudioHardwareUnknownPropertyError;
     }
+    if (id == kObjectID_ClockSource) {
+        if (!present) return kAudioHardwareBadObjectError;
+        switch (a->mSelector) {
+        case kAudioObjectPropertyBaseClass: RET_SCALAR(AudioClassID, kAudioSelectorControlClassID);
+        case kAudioObjectPropertyClass:     RET_SCALAR(AudioClassID, kAudioClockSourceControlClassID);
+        case kAudioObjectPropertyOwner:     RET_SCALAR(AudioObjectID, kObjectID_Device);
+        case kAudioObjectPropertyOwnedObjects: *outSize = 0; return 0;
+        case kAudioObjectPropertyName:      RET_STR("Clock Source");
+        case kAudioControlPropertyScope:    RET_SCALAR(AudioObjectPropertyScope, kAudioObjectPropertyScopeGlobal);
+        case kAudioControlPropertyElement:  RET_SCALAR(AudioObjectPropertyElement, kAudioObjectPropertyElementMain);
+        case kAudioSelectorControlPropertyCurrentItem: {
+            pthread_mutex_lock(&gLock);
+            UInt32 c = gPendingClock >= 0 ? (UInt32)gPendingClock : gClock;
+            pthread_mutex_unlock(&gLock);
+            RET_SCALAR(UInt32, kClockItems[c]);
+        }
+        case kAudioSelectorControlPropertyAvailableItems:
+            *outSize = sizeof(kClockItems);
+            if (out) { UInt32 n = cap / sizeof(UInt32); if (n > 2) n = 2; memcpy(out, kClockItems, n * sizeof(UInt32)); *outSize = n * sizeof(UInt32); }
+            return 0;
+        case kAudioSelectorControlPropertyItemName:
+        case kAudioSelectorControlPropertyItemKind: {
+            if (out && (qsize < sizeof(UInt32) || !qdata)) return kAudioHardwareIllegalOperationError;
+            UInt32 item = out ? *(const UInt32 *)qdata : kClockItems[0];
+            if (item != kClockItems[0] && item != kClockItems[1]) return kAudioHardwareIllegalOperationError;
+            if (a->mSelector == kAudioSelectorControlPropertyItemKind) RET_SCALAR(UInt32, item == kClockItems[0] ? kAudioClockSourceItemKindInternal : 0);
+            if (item == kClockItems[0]) RET_STR("Internal");
+            RET_STR("S/PDIF");
+        }
+        }
+        return kAudioHardwareUnknownPropertyError;
+    }
     return kAudioHardwareBadObjectError;
 #undef RET_SCALAR
 #undef RET_STR
@@ -830,17 +1003,30 @@ static OSStatus FTU_GetPropertyData(AudioServerPlugInDriverRef drv, AudioObjectI
 }
 
 static OSStatus RequestRate(Float64 rate) {
-    bool ok = false;
-    for (UInt32 i = 0; i < kNumRates; i++) if (kRates[i] == rate) ok = true;
-    if (!ok) return kAudioHardwareIllegalOperationError;
+    if (!RateSupported(rate)) return kAudioHardwareIllegalOperationError;
     pthread_mutex_lock(&gLock);
     bool same = rate == gSampleRate;
+    if (!same && gClock == FTU_CLOCK_SPDIF) { pthread_mutex_unlock(&gLock); return kAudioHardwareIllegalOperationError; }   // the input sets it
     if (!same) gPendingRate = rate;
     pthread_mutex_unlock(&gLock);
     if (!same) {
         CFNumberRef n = CFNumberCreate(NULL, kCFNumberDoubleType, &rate);
         gHost->WriteToStorage(gHost, kRateKey, n); CFRelease(n);
         gHost->RequestDeviceConfigurationChange(gHost, kObjectID_Device, 0, NULL);
+    }
+    return 0;
+}
+
+static OSStatus RequestClock(UInt32 c) {
+    if (c != FTU_CLOCK_INTERNAL && c != FTU_CLOCK_SPDIF) return kAudioHardwareIllegalOperationError;
+    pthread_mutex_lock(&gLock);
+    bool same = gPendingClock >= 0 ? (UInt32)gPendingClock == c : gClock == c;
+    if (!same) gPendingClock = (int)c;
+    pthread_mutex_unlock(&gLock);
+    if (!same) {
+        SInt32 save = (SInt32)c; CFNumberRef n = CFNumberCreate(NULL, kCFNumberSInt32Type, &save);
+        gHost->WriteToStorage(gHost, kClockKey, n); CFRelease(n);
+        gHost->RequestDeviceConfigurationChange(gHost, kObjectID_Device, 2, NULL);
     }
     return 0;
 }
@@ -863,6 +1049,21 @@ static OSStatus FTU_SetPropertyData(AudioServerPlugInDriverRef drv, AudioObjectI
     if (id == kObjectID_Device && a->mSelector == kAudioDevicePropertyNominalSampleRate) {
         if (inSize < sizeof(Float64)) return kAudioHardwareBadPropertySizeError;
         return RequestRate(*(const Float64 *)data);
+    }
+    if (id == kObjectID_Device && a->mSelector == kFTUPropertyClock) {
+        if (inSize < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+        CFPropertyListRef v = *(const CFPropertyListRef *)data;
+        SInt32 c = 0;
+        if (!v || CFGetTypeID(v) != CFNumberGetTypeID() || !CFNumberGetValue((CFNumberRef)v, kCFNumberSInt32Type, &c) || c < 0)
+            return kAudioHardwareIllegalOperationError;
+        return RequestClock((UInt32)c);
+    }
+    if (id == kObjectID_ClockSource && a->mSelector == kAudioSelectorControlPropertyCurrentItem) {
+        if (inSize < sizeof(UInt32)) return kAudioHardwareBadPropertySizeError;
+        UInt32 item = *(const UInt32 *)data;
+        if (item == kClockItems[0]) return RequestClock(FTU_CLOCK_INTERNAL);
+        if (item == kClockItems[1]) return RequestClock(FTU_CLOCK_SPDIF);
+        return kAudioHardwareIllegalOperationError;
     }
     if (id == kObjectID_Device && a->mSelector == kFTUPropertyMixer) {
         if (inSize < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
