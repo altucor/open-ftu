@@ -19,7 +19,7 @@ Status: working on hardware.
 
 ## Install
 
-Download `open-ftu-<version>.dmg` from the Releases page, open it, and run **Install open-ftu.pkg**.
+Download `open-ftu-<version>-<commit>.dmg` from the Releases page (the newest `vX.Y.Z` release; **latest** is the development build), open it, and run **Install open-ftu.pkg**.
 Builds aren't notarized yet. If macOS blocks the package, open System Settings > Privacy & Security
 and click "Open Anyway". To remove everything, run **Uninstall open-ftu.command** from the disk image (it asks whether to keep your mixer presets; `--dry-run` lists what it would remove).
 
@@ -90,8 +90,37 @@ Windows backend for `tools/ftu-ctl/backend.h`, and `mixer/windows/`.
 
 `.github/workflows/ci.yml` builds Debug and universal Release on macOS, runs the unit tests,
 and uploads the installer as an artifact. Linux (libusb engine) and Windows (MSVC) jobs build and
-test the portable core. Pushing a tag `vX.Y.Z` runs `release.yml`, which builds that version and
-publishes a GitHub release with the `.pkg`, the `.dmg`, a zip of plain binaries and `SHA256SUMS.txt`.
+test the portable core. `release.yml` builds the `.pkg`, the `.dmg`, a zip of plain binaries and
+`SHA256SUMS.txt`, and publishes them:
+
+- every push to `master` replaces the **latest** pre-release (a development build, e.g. `1.0.0+abc1234`);
+- every `vX.Y.Z` tag makes a stable release of that version.
+
+## Versioning and releases
+
+Versions follow [SemVer](https://semver.org). Every build also carries the short commit hash as
+build metadata, `1.0.0+abc1234` (`+abc1234.dirty` when built with uncommitted changes). It shows in
+`ftu-ctl version`, `ftu-loopback --version`, FTU Mixer's About window, the driver's Info.plist and
+the installer's title and file names.
+
+To make a release:
+
+1. Pick the version: patch (`1.0.1`) for fixes, minor (`1.1.0`) for new features, major (`2.0.0`) for breaking changes.
+2. Set it as the default in `CMakeLists.txt` (`set(FTU_VERSION "1.1.0" ...)`) and push that to
+   `master`, so development builds after the release show the new number. The release build itself
+   takes its version from the tag.
+3. Tag the commit on `master` and push the tag:
+
+   ```bash
+   git tag -a v1.1.0 -m "open-ftu 1.1.0"
+   git push origin v1.1.0
+   ```
+
+4. Watch the **Release** workflow in the Actions tab. When it finishes, the release `v1.1.0` is on the
+   Releases page with notes generated from the commits. Edit the notes there if you want.
+
+A tag with a suffix, such as `v1.1.0-rc1`, is published as a pre-release. A failed run publishes
+nothing: fix it, delete the tag (`git push origin :refs/tags/v1.1.0` and `git tag -d v1.1.0`) and tag again.
 
 ## License
 

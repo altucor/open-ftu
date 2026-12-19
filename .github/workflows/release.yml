@@ -1,12 +1,17 @@
 name: Release
 
-# Push a tag like v0.2.0 to build, test and publish a GitHub release with:
-#   open-ftu-<version>.pkg   installer (driver, FTU Mixer, command-line tools)
-#   open-ftu-<version>.dmg   disk image with the installer and an uninstaller
-#   open-ftu-<version>-macos-universal.zip   plain binaries (driver bundle, app, tools)
+# Release cycle:
+#   push to master  -> rolling pre-release "latest" (replaced on every push), version from
+#                      CMakeLists.txt plus the commit, e.g. 1.0.0+abc1234
+#   push tag vX.Y.Z -> stable release vX.Y.Z (a tag with a suffix such as v1.1.0-rc1 is a pre-release)
+# Each release has:
+#   open-ftu-<version>-<commit>.pkg   installer (driver, FTU Mixer, command-line tools)
+#   open-ftu-<version>-<commit>.dmg   disk image with the installer and an uninstaller
+#   open-ftu-<version>-<commit>-macos-universal.zip   plain binaries (driver bundle, app, tools)
 #   SHA256SUMS.txt
 on:
   push:
+    branches: [master, main]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -17,6 +22,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true   # only the newest master build becomes "latest"
+
 jobs:
   build:
     runs-on: macos-latest
@@ -25,8 +34,12 @@ jobs:
       - name: Version
         id: v
         run: |
-          if [ "${{ github.event_name }}" = "push" ]; then v="${GITHUB_REF_NAME#v}"; else v="${{ inputs.version }}"; fi
+          if [ "${{ github.event_name }}" != "push" ]; then v="${{ inputs.version }}"
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"
+          else v=$(sed -n 's/^set(FTU_VERSION "\([^"]*\)".*/\1/p' CMakeLists.txt); fi
+          [ -n "$v" ] || { echo "no version"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "hash=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
       - name: Configure
         run: cmake --preset release-universal -DFTU_VERSION=${{ steps.v.outputs.version }} -DFTU_BUILD_NUMBER=${{ github.run_number }}
       - name: Build
@@ -37,7 +50,7 @@ jobs:
         run: cmake --build --preset release-universal --target installer
       - name: Binaries archive and checksums
         run: |
-          v=${{ steps.v.outputs.version }}-$(git rev-parse --short=7 HEAD)
+          v=${{ steps.v.outputs.version }}-${{ steps.v.outputs.hash }}
           cd build/release-universal
           mkdir -p "zip/open-ftu-$v"
           cp -R bin/FTUltraDriver.driver "bin/FTU Mixer.app" bin/ftu-ctl bin/ftu-probe bin/ftu-loopback "zip/open-ftu-$v/"
@@ -49,11 +62,24 @@ jobs:
           name: open-ftu-${{ steps.v.outputs.version }}
           path: build/release-universal/dist/*
           if-no-files-found: error
-      - name: Publish release
-        if: github.event_name == 'push'
+      - name: Publish stable release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" build/release-universal/dist/* \
-            --title "open-ftu ${{ steps.v.outputs.version }} ($(git rev-parse --short=7 HEAD))" --generate-notes \
+            --title "open-ftu ${{ steps.v.outputs.version }} (${{ steps.v.outputs.hash }})" --generate-notes \
             $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
+      - name: Update the "latest" pre-release
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.v.outputs.version }}+${{ steps.v.outputs.hash }}"
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          git push origin :refs/tags/latest 2>/dev/null || true
+          printf '%s\n\n%s\n' \
+            "Development build of $v from $(git log -1 --format=%s), updated on every push to master." \
+            "Not a stable release: for that, use the newest vX.Y.Z release." > notes.md
+          gh release create latest build/release-universal/dist/* --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "open-ftu $v (development build)" --notes-file notes.md
