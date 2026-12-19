@@ -1,0 +1,8 @@
+open-ftu: an open-source driver for the M-Audio Fast Track Ultra 8R on modern macOS.
+
+This installs:
+  • the Core Audio driver (the interface appears as "Fast Track Ultra 8R", 8 in / 8 out)
+  • FTU Mixer, the hardware mixer and FX app
+  • command-line tools: ftu-ctl (control), ftu-probe (low-level USB), ftu-loopback (hardware self-test)
+
+Remove the old M-Audio/Avid driver first if it is still installed. The audio system restarts once during installation, so sound stops for a moment.

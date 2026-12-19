@@ -1,0 +1,5 @@
+Done. Connect the Fast Track Ultra 8R and pick it in System Settings > Sound, or in your audio app.
+
+Open FTU Mixer from Applications for routing, direct monitoring and FX. In Terminal, run "ftu-ctl --help".
+
+To uninstall, run "Uninstall open-ftu.command" from the disk image, or /usr/local/share/open-ftu/uninstall.sh.

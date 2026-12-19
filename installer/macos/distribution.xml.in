@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>open-ftu @VERSION@: Fast Track Ultra 8R driver</title>
+    <welcome file="Welcome.txt"/>
+    <license file="License.txt"/>
+    <conclusion file="Conclusion.txt"/>
+    <options customize="allow" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <domains enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions><os-version min="12.0"/></allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="driver"/>
+        <line choice="mixer"/>
+        <line choice="tools"/>
+    </choices-outline>
+    <choice id="driver" title="Audio driver" description="Core Audio driver for the Fast Track Ultra 8R (/Library/Audio/Plug-Ins/HAL). The audio system restarts during installation." enabled="false" start_selected="true">
+        <pkg-ref id="@PREFIX@.pkg.driver"/>
+    </choice>
+    <choice id="mixer" title="FTU Mixer app" description="Hardware mixer, FX and settings (/Applications, macOS 14 or later)." start_selected="true">
+        <pkg-ref id="@PREFIX@.pkg.mixer"/>
+    </choice>
+    <choice id="tools" title="Command-line tools" description="ftu-ctl, ftu-probe and ftu-loopback in /usr/local/bin." start_selected="true">
+        <pkg-ref id="@PREFIX@.pkg.tools"/>
+    </choice>
+    <pkg-ref id="@PREFIX@.pkg.driver" version="@VERSION@">driver.pkg</pkg-ref>
+    <pkg-ref id="@PREFIX@.pkg.mixer" version="@VERSION@">mixer.pkg</pkg-ref>
+    <pkg-ref id="@PREFIX@.pkg.tools" version="@VERSION@">tools.pkg</pkg-ref>
+</installer-gui-script>

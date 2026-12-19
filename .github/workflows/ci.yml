@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+    tags-ignore: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.preset }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release-universal]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+          cmake --version
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DFTU_BUILD_NUMBER=${{ github.run_number }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} -j 4
+      - name: Unit tests
+        run: ctest --preset ${{ matrix.preset }}
+      - name: Installer (pkg + dmg)
+        if: matrix.preset == 'release-universal'
+        run: cmake --build --preset ${{ matrix.preset }} --target installer
+      - name: Upload installer
+        if: matrix.preset == 'release-universal'
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-ftu-macos-ci
+          path: build/release-universal/dist/*
+          if-no-files-found: error
+
+  # The protocol core, tests and libusb backend build on Linux too, which keeps them portable
+  # (the base for a future Windows port).
+  linux:
+    name: Linux (portable core, libusb engine)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libusb-1.0-0-dev pkg-config
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Windows (portable core, MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure

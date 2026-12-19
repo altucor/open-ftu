@@ -1,0 +1,49 @@
+# ftu-probe info, Fast Track Ultra 8R (firmware bcdDevice 0x0151)
+Device 0763:2081 bcdUSB 200 bcdDevice 151 speed 3 configs 1
+ iface 0 alt 0 class ff/01/00 eps 0 extra 53 bytes
+   cs: 0b 24 01 00 01 34 00 03 01 02 03
+   cs: 0c 24 02 01 03 06 00 08 03 00 00 00
+   cs: 09 24 03 02 01 01 00 01 00
+   cs: 0c 24 02 03 01 01 00 08 03 00 00 00
+   cs: 09 24 03 04 03 06 00 03 00
+ iface 1 alt 0 class ff/02/00 eps 0 extra 0 bytes
+ iface 1 alt 1 class ff/02/00 eps 2 extra 27 bytes
+   cs: 07 24 01 03 01 01 00
+   cs: 14 24 02 01 08 03 18 04 44 ac 00 80 bb 00 88 58 01 00 77 01
+   ep 01 attr 05 maxpkt 312 (1 x 312) interval 1
+   ep 82 attr 01 maxpkt 3 (1 x 3) interval 1
+ iface 2 alt 0 class ff/02/00 eps 0 extra 0 bytes
+ iface 2 alt 1 class ff/02/00 eps 1 extra 27 bytes
+   cs: 07 24 01 02 01 01 00
+   cs: 14 24 02 01 08 03 18 04 44 ac 00 80 bb 00 88 58 01 00 77 01
+   ep 81 attr 05 maxpkt 312 (1 x 312) interval 1
+ iface 2 alt 2 class ff/02/00 eps 1 extra 27 bytes
+   cs: 07 24 01 02 01 01 00
+   cs: 14 24 02 01 08 03 18 04 44 ac 00 80 bb 00 88 58 01 00 77 01
+   ep 81 attr 05 maxpkt 312 (1 x 312) interval 1
+ iface 3 alt 0 class 01/03/00 eps 2 extra 35 bytes
+   cs: 07 24 01 00 01 3f 00
+   cs: 06 24 02 01 01 00
+   cs: 06 24 02 02 02 00
+   cs: 08 24 03 01 03 01 02 01
+   cs: 08 24 03 02 04 01 01 01
+   ep 07 attr 02 maxpkt 512 (1 x 512) interval 8
+   ep 87 attr 02 maxpkt 512 (1 x 512) interval 0
+ iface 4 alt 0 class fe/01/00 eps 0 extra 9 bytes
+   cs: 09 21 01 d0 07 00 04 10 01
+rate: playback 48000 (ok), capture 48000 (ok)
+matrix: every point read back as 0 dB (16 x 8)
+matrix range: min 8000 max 0000 res 0001
+
+# Decoded
+# iface 0: vendor-class AudioControl header (UAC 1.0, 2 streaming ifaces 1,2).
+#   Terminals only: IT1 (0x0603 line in, 8ch) -> OT2 (USB streaming, to host)
+#                   IT3 (USB streaming, from host, 8ch) -> OT4 (0x0603 line out)
+#   Mixer units 5/6/7 are NOT described; they are vendor-hidden but answer requests
+#   (GET_MIN/MAX/RES on unit 5 worked).
+# iface 1 alt 1: format type I, 8 ch, 3-byte subframe, 24 bit, rates 44.1/48/88.2/96k.
+#   EP 0x01 OUT iso ASYNC (0x05), maxpkt 312 = 13 frames/microframe.
+#   EP 0x82 IN iso explicit FEEDBACK endpoint, 3 bytes (10.14 format), every microframe.
+# iface 2 alt 1 and alt 2: identical descriptors, EP 0x81 IN iso async, maxpkt 312.
+# iface 3: class-compliant USB-MIDI, 1 in / 1 out jack, bulk EPs 0x07 / 0x87, MPS 512.
+# iface 4: DFU runtime interface (class fe/01), used for firmware updates only.

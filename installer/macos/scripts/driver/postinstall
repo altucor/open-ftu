@@ -1,0 +1,7 @@
+#!/bin/sh
+# The audio service runs plug-ins as its own user: every file must be world-readable.
+chown -R root:wheel "/Library/Audio/Plug-Ins/HAL/FTUltraDriver.driver"
+chmod -R a+rX "/Library/Audio/Plug-Ins/HAL/FTUltraDriver.driver"
+# Load the new driver (audio drops out for a second).
+killall coreaudiod 2>/dev/null || true
+exit 0

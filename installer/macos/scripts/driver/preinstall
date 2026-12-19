@@ -1,0 +1,4 @@
+#!/bin/sh
+# Remove an older copy first so no stale files survive inside the bundle.
+rm -rf "/Library/Audio/Plug-Ins/HAL/FTUltraDriver.driver"
+exit 0

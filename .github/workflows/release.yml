@@ -1,0 +1,59 @@
+name: Release
+
+# Push a tag like v0.2.0 to build, test and publish a GitHub release with:
+#   open-ftu-<version>.pkg   installer (driver, FTU Mixer, command-line tools)
+#   open-ftu-<version>.dmg   disk image with the installer and an uninstaller
+#   open-ftu-<version>-macos-universal.zip   plain binaries (driver bundle, app, tools)
+#   SHA256SUMS.txt
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (x.y.z), without publishing a release"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then v="${GITHUB_REF_NAME#v}"; else v="${{ inputs.version }}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: Configure
+        run: cmake --preset release-universal -DFTU_VERSION=${{ steps.v.outputs.version }} -DFTU_BUILD_NUMBER=${{ github.run_number }}
+      - name: Build
+        run: cmake --build --preset release-universal -j 4
+      - name: Unit tests
+        run: ctest --preset release-universal
+      - name: Installer
+        run: cmake --build --preset release-universal --target installer
+      - name: Binaries archive and checksums
+        run: |
+          v=${{ steps.v.outputs.version }}
+          cd build/release-universal
+          mkdir -p "zip/open-ftu-$v"
+          cp -R bin/FTUltraDriver.driver "bin/FTU Mixer.app" bin/ftu-ctl bin/ftu-probe bin/ftu-loopback "zip/open-ftu-$v/"
+          cp ../../installer/macos/scripts/uninstall.sh "zip/open-ftu-$v/"
+          ditto -c -k --keepParent "zip/open-ftu-$v" "dist/open-ftu-$v-macos-universal.zip"
+          cd dist && shasum -a 256 * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-ftu-${{ steps.v.outputs.version }}
+          path: build/release-universal/dist/*
+          if-no-files-found: error
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" build/release-universal/dist/* \
+            --title "open-ftu ${{ steps.v.outputs.version }}" --generate-notes \
+            $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
