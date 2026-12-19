@@ -7,10 +7,12 @@
 //   ftu-probe mixer-default              DAW n -> Out n at 0 dB, everything else muted
 //   ftu-probe matrix <out> <in> <dB|mute> set one matrix point (in 1..8 analog, 9..16 DAW)
 //   ftu-probe fx <program 0-7> <volume 0-127>
-//   ftu-probe status                     experimental GET_MEM status block
+//   ftu-probe status                     GET_MEM status block, with the S/PDIF lock state
 //   ftu-probe capture <sec> <out.wav> [rate]   record all 8 inputs (24-bit WAV)
 //   ftu-probe sine <sec> [rate] [channel 1-8|0=all] [freq]  play a -12 dBFS sine
 //   ftu-probe duplex <sec> [rate]        sine on all outs + capture, print packet stats
+//
+// FTU_CLOCK=spdif makes capture/sine/duplex stream on the S/PDIF clock (the rate then follows the input).
 
 #include "ftu/usb.h"
 #include <math.h>
@@ -88,10 +90,11 @@ static void usage(void) {
         "  mixer-default                        DAW n -> Out n at 0 dB, everything else muted\n"
         "  matrix <out> <in> <dB|mute>          set one matrix point (in 1..8 analog, 9..16 DAW)\n"
         "  fx <program 0-7> <volume 0-127>\n"
-        "  status                               experimental GET_MEM status block\n"
+        "  status                               GET_MEM status block, with the S/PDIF lock state\n"
         "  capture <sec> <out.wav> [rate]       record all 8 inputs (24-bit WAV)\n"
         "  sine <sec> [rate] [channel 1-8|0=all] [freq]  play a -12 dBFS sine\n"
-        "  duplex <sec> [rate]                  sine on all outs + capture, print packet stats\n");
+        "  duplex <sec> [rate]                  sine on all outs + capture, print packet stats\n"
+        "env FTU_CLOCK=spdif: stream on the S/PDIF clock (rate follows the input)\n");
 }
 
 int main(int argc, char **argv) {
@@ -144,6 +147,8 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 54; i++) printf("%02x%s", b[i], (i % 16 == 15) ? "\n" : " ");
         static const char *rates[] = { "44.1k", "48k", "88.2k", "96k" };
         printf("\nhardware rate code: %s\n", rates[(b[53] & 3)]);
+        ftu_ext_clock c = ftu_ext_clock_decode(b);
+        printf("S/PDIF input: %s\n", c.locked ? "locked" : "no signal");
     } else if ((!strcmp(cmd, "capture") && argc > 3) || (!strcmp(cmd, "sine") && argc > 2) ||
                (!strcmp(cmd, "duplex") && argc > 2)) {
         double secs = atof(argv[2]);
@@ -160,6 +165,8 @@ int main(int argc, char **argv) {
         int use_pump = getenv("FTU_PUMP") != NULL;
         if (!is_cap && !use_pump) { ftu_set_render(d, sine_render, &g); g_sine = NULL; }
         ftu_stream_config cfg; ftu_stream_default_config(&cfg);
+        const char *ck = getenv("FTU_CLOCK");
+        if (ck && !strcmp(ck, "spdif")) cfg.clock_source = FTU_CLOCK_SPDIF;
         if ((r = ftu_stream_start(d, rate, &cfg)) < 0) die("stream start", r);
         FILE *wav = NULL;
         if (is_cap) { wav = fopen(argv[3], "wb"); if (!wav) { perror("wav"); return 1; } wav_header(wav, rate, 0); }
