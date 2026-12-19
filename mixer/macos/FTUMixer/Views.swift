@@ -74,7 +74,8 @@ func dbText(_ db: Double) -> String {
     let t = String(format: "%.1f", db)
     return t == "-0.0" ? "0.0" : t.replacingOccurrences(of: "-", with: "−")
 }
-func pairName(_ p: Int) -> String { "Out \(2 * p + 1)/\(2 * p + 2)" }
+/// Outputs 7/8 also feed S/PDIF out, and inputs 7/8 carry S/PDIF in on the S/PDIF clock.
+func pairName(_ p: Int) -> String { "Out \(2 * p + 1)/\(2 * p + 2)" + (p == 3 ? " / SPDIF" : "") }
 
 // MARK: - Controls
 
@@ -369,9 +370,14 @@ struct StripView: View, Equatable {
     var body: some View {
         let silenced = s.mute || (anySolo && !s.solo)
         VStack(spacing: 8) {
-            HStack(spacing: 5) {
-                Circle().fill(tint).frame(width: 6, height: 6)
-                Text(name).font(.system(size: 11, weight: .bold, design: .rounded)).lineLimit(1).fixedSize()
+            VStack(spacing: 1) {
+                HStack(spacing: 5) {
+                    Circle().fill(tint).frame(width: 6, height: 6)
+                    Text(name).font(.system(size: 11, weight: .bold, design: .rounded)).lineLimit(1).fixedSize()
+                }
+                // Inputs 7/8 carry S/PDIF in on the S/PDIF clock. Every strip keeps the line so they align.
+                Text(source == 6 || source == 7 ? "/ SPDIF" : " ")
+                    .font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.text2).fixedSize()
             }
             Knob(value: (s.pan + 1) / 2, tint: tint, bipolar: true, resetValue: 0.5) { v in
                 model.setPan(abs(v - 0.5) < 0.02 ? 0 : v * 2 - 1, source: source)
