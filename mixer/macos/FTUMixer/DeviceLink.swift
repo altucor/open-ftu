@@ -6,6 +6,8 @@ import Foundation
 let kFTUDeviceUID = "FTUltra8R_UID" as CFString
 let kPropMixer: AudioObjectPropertySelector = 0x666D_6978      // 'fmix'
 let kPropUsbBuffer: AudioObjectPropertySelector = 0x6675_7362  // 'fusb'
+let kPropClock: AudioObjectPropertySelector = 0x6663_6C6B      // 'fclk' 0 internal, 1 S/PDIF
+let kPropClockStatus: AudioObjectPropertySelector = 0x6663_6C73 // 'fcls' { locked, rate }
 let kPropMeters: AudioObjectPropertySelector = 0x666D_7472     // 'fmtr'
 
 private func addr(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {

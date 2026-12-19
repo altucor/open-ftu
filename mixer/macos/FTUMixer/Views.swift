@@ -708,7 +708,27 @@ struct ContentView: View {
                         .font(.system(size: 11)).foregroundStyle(Theme.text2)
                 }
                 Spacer()
-                PillMenu(title: "Rate", options: [44100.0, 48000.0, 88200.0, 96000.0],
+                HStack(spacing: 4) {
+                    PillMenu(title: "Clock", options: [0, 1], label: { $0 == 1 ? "S/PDIF" : "Internal" },
+                             selection: model.clockSource) { model.setClock($0) }
+                    if model.clockSource == 1 {
+                        Circle().fill(model.spdifLocked ? Color.green : Color.red).frame(width: 7, height: 7)
+                            .help(model.spdifLocked ? "S/PDIF input locked" : "No S/PDIF signal: running at 48 kHz")
+                    }
+                    HelpButton(title: "Clock source", text: """
+                        Internal: the interface makes its own clock, and you pick the sample rate.
+
+                        S/PDIF: the interface follows the digital input on the breakout cable, \
+                        and the sample rate follows that input. The S/PDIF input is then recorded \
+                        on inputs 7/8 instead of the analog jacks 7/8. With no signal it runs at 48 kHz \
+                        (red dot).
+
+                        S/PDIF out always carries outputs 7/8. Don't loop S/PDIF out back into \
+                        S/PDIF in while on the S/PDIF clock: the interface would follow its own \
+                        clock and the audio drops out.
+                        """)
+                }
+                PillMenu(title: "Rate", options: model.clockSource == 1 ? [model.sampleRate] : [44100.0, 48000.0, 88200.0, 96000.0],
                          label: { String(format: "%.1f kHz", $0 / 1000) }, selection: model.sampleRate) { model.setRate($0) }
                 HStack(spacing: 4) {
                     Toggle("Always-on meters", isOn: $model.keepAlive).toggleStyle(.switch).controlSize(.mini)
