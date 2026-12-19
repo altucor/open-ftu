@@ -3,7 +3,8 @@
 // device with the user-space USB engine (usb/, native IOKit backend by default).
 //
 // Object tree:
-//   kObjectID_PlugIn (1)  -> kObjectID_Device (2) -> input stream (3), output stream (4)
+//   kObjectID_PlugIn (1)  -> kObjectID_Device (2) -> input stream (3), output stream (4),
+//                                                   volume (5, 6) and mute (7, 8) of outputs 1/2
 //
 // Clock: the device's capture endpoint is the master. HAL sample time == absolute
 // capture frame index; GetZeroTimeStamp is derived from (frames, host time) anchors
@@ -35,6 +36,10 @@ enum {
     kObjectID_Device = 2,
     kObjectID_StreamIn = 3,
     kObjectID_StreamOut = 4,
+    kObjectID_VolumeOut1 = 5,     // output scope, element 1
+    kObjectID_VolumeOut2 = 6,     // output scope, element 2
+    kObjectID_MuteOut1 = 7,
+    kObjectID_MuteOut2 = 8,
 };
 
 #define kDeviceUID   "FTUltra8R_UID"
@@ -89,6 +94,65 @@ static bool gMixHWValid = false;      // false = hardware state unknown, send ev
 static bool gMixWake = false;
 static pthread_t gMixThread;
 static atomic_bool gMixDirty;
+
+// System volume: volume and mute controls on outputs 1 and 2, the device's preferred stereo pair.
+// macOS builds its main volume (keyboard keys, menu bar, Sound settings) from them. They are a
+// software gain applied to what apps play on outputs 1/2; outputs 3-8, the hardware mixer and
+// the inputs are untouched. Saved to plug-in storage.
+#define kVolumeKey   CFSTR("system_volume")
+#define kVolMinDB    (-64.0f)
+static _Atomic uint32_t gVolScalar[2];   // float bits, 0..1
+static atomic_bool gVolMute[2];
+static atomic_bool gVolDirty;
+
+static float VolLoad(int ch) { uint32_t b = atomic_load(&gVolScalar[ch]); float v; memcpy(&v, &b, 4); return v; }
+static void VolStore(int ch, float v) { uint32_t b; memcpy(&b, &v, 4); atomic_store(&gVolScalar[ch], b); }
+static float ScalarToDB(float s) { return s <= 0.0f ? kVolMinDB : kVolMinDB * (1.0f - s); }
+static float DBToScalar(float db) {
+    if (db <= kVolMinDB) return 0.0f;
+    if (db >= 0.0f) return 1.0f;
+    return 1.0f - db / kVolMinDB;
+}
+// Linear gain for an output pair channel: scalar 0 or mute is silence.
+static float VolGain(int ch) {
+    if (atomic_load(&gVolMute[ch])) return 0.0f;
+    float s = VolLoad(ch);
+    return s <= 0.0f ? 0.0f : powf(10.0f, ScalarToDB(s) / 20.0f);
+}
+
+static void LoadVolume(void) {
+    VolStore(0, 1.0f); VolStore(1, 1.0f);
+    CFPropertyListRef v = NULL;
+    if (!gHost || gHost->CopyFromStorage(gHost, kVolumeKey, &v) != 0 || !v) return;
+    if (CFGetTypeID(v) == CFArrayGetTypeID() && CFArrayGetCount(v) == 4) {
+        for (int ch = 0; ch < 2; ch++) {
+            float f = 1.0f; int m = 0;
+            CFNumberRef a = CFArrayGetValueAtIndex(v, ch), b = CFArrayGetValueAtIndex(v, 2 + ch);
+            if (CFGetTypeID(a) == CFNumberGetTypeID() && CFNumberGetValue(a, kCFNumberFloatType, &f) && f >= 0.0f && f <= 1.0f)
+                VolStore(ch, f);
+            if (CFGetTypeID(b) == CFNumberGetTypeID() && CFNumberGetValue(b, kCFNumberIntType, &m)) atomic_store(&gVolMute[ch], m != 0);
+        }
+    }
+    CFRelease(v);
+}
+
+static void SaveVolumeIfDirty(void) {
+    if (!gHost || !atomic_exchange(&gVolDirty, false)) return;
+    CFNumberRef n[4];
+    for (int ch = 0; ch < 2; ch++) {
+        float f = VolLoad(ch); int m = atomic_load(&gVolMute[ch]);
+        n[ch] = CFNumberCreate(NULL, kCFNumberFloatType, &f);
+        n[2 + ch] = CFNumberCreate(NULL, kCFNumberIntType, &m);
+    }
+    CFArrayRef a = CFArrayCreate(NULL, (const void **)n, 4, &kCFTypeArrayCallBacks);
+    for (int i = 0; i < 4; i++) CFRelease(n[i]);
+    gHost->WriteToStorage(gHost, kVolumeKey, a);
+    CFRelease(a);
+}
+
+static bool IsVolume(AudioObjectID id) { return id == kObjectID_VolumeOut1 || id == kObjectID_VolumeOut2; }
+static bool IsMute(AudioObjectID id) { return id == kObjectID_MuteOut1 || id == kObjectID_MuteOut2; }
+static int ControlChannel(AudioObjectID id) { return (id == kObjectID_VolumeOut2 || id == kObjectID_MuteOut2) ? 1 : 0; }
 
 static const Float64 kRates[] = { 44100.0, 48000.0, 88200.0, 96000.0 };
 #define kNumRates (sizeof(kRates) / sizeof(kRates[0]))
@@ -305,6 +369,7 @@ static void *WatchThread(void *arg) {
             } else failures = 0;
         }
         SaveMixerIfDirty();
+        SaveVolumeIfDirty();
         {   // USB health: log whenever an error or late-transfer counter moves (each one is an audible glitch)
             static ftu_stats last;
             ftu_stats st = {0};
@@ -404,6 +469,7 @@ static OSStatus FTU_Initialize(AudioServerPlugInDriverRef inDriver, AudioServerP
     LOG("FTUltra: open-ftu driver %{public}s", FTU_VERSION);
 #endif
     LoadSettings();
+    LoadVolume();
     UpdateTicksPerFrame();               // after LoadSettings: the saved rate may differ
     atomic_store(&gQuit, false);
     pthread_create(&gMixThread, NULL, MixerThread, NULL);
@@ -501,7 +567,9 @@ static OSStatus FTU_IsPropertySettable(AudioServerPlugInDriverRef drv, AudioObje
     *out = (id == kObjectID_PlugIn && a->mSelector == kFTUPropertyRelease) ||
            (id == kObjectID_Device && (a->mSelector == kAudioDevicePropertyNominalSampleRate ||
                                        a->mSelector == kFTUPropertyUsbBufferMs || a->mSelector == kFTUPropertyMixer)) ||
-           (IsStream(id) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat));
+           (IsStream(id) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat)) ||
+           (IsVolume(id) && (a->mSelector == kAudioLevelControlPropertyScalarValue || a->mSelector == kAudioLevelControlPropertyDecibelValue)) ||
+           (IsMute(id) && a->mSelector == kAudioBooleanControlPropertyValue);
     return 0;
 }
 
@@ -581,7 +649,13 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         case kAudioDevicePropertyZeroTimeStampPeriod: RET_SCALAR(UInt32, kZTSPeriod);
         case kAudioDevicePropertyNominalSampleRate: RET_SCALAR(Float64, gSampleRate);
         case kAudioDevicePropertyRelatedDevices: RET_SCALAR(AudioObjectID, kObjectID_Device);
-        case kAudioObjectPropertyControlList: *outSize = 0; return 0;
+        case kAudioObjectPropertyControlList: {
+            static const AudioObjectID ids[4] = { kObjectID_VolumeOut1, kObjectID_VolumeOut2, kObjectID_MuteOut1, kObjectID_MuteOut2 };
+            UInt32 n = 4;
+            *outSize = n * sizeof(AudioObjectID);
+            if (out) { UInt32 m = cap / sizeof(AudioObjectID); if (m < n) n = m; memcpy(out, ids, n * sizeof(AudioObjectID)); *outSize = n * sizeof(AudioObjectID); }
+            return 0;
+        }
         case kAudioObjectPropertyCustomPropertyInfoList: {
             static const AudioServerPlugInCustomPropertyInfo info[3] = {
                 { kFTUPropertyUsbBufferMs, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
@@ -641,9 +715,13 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         }
         case kAudioObjectPropertyOwnedObjects:
         case kAudioDevicePropertyStreams: {
-            AudioObjectID ids[2]; UInt32 n = 0;
+            AudioObjectID ids[6]; UInt32 n = 0;
             if (!outScope) ids[n++] = kObjectID_StreamIn;    // global or input scope
             if (!in) ids[n++] = kObjectID_StreamOut;         // global or output scope
+            if (a->mSelector == kAudioObjectPropertyOwnedObjects && !in) {
+                ids[n++] = kObjectID_VolumeOut1; ids[n++] = kObjectID_VolumeOut2;
+                ids[n++] = kObjectID_MuteOut1;   ids[n++] = kObjectID_MuteOut2;
+            }
             *outSize = n * sizeof(AudioObjectID);
             if (out) { UInt32 m = cap / sizeof(AudioObjectID); if (m < n) n = m; memcpy(out, ids, n * sizeof(AudioObjectID)); *outSize = n * sizeof(AudioObjectID); }
             return 0;
@@ -699,6 +777,38 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             }
             return 0;
         }
+        }
+        return kAudioHardwareUnknownPropertyError;
+    }
+    if (IsVolume(id) || IsMute(id)) {
+        if (!present) return kAudioHardwareBadObjectError;
+        const int ch = ControlChannel(id);
+        switch (a->mSelector) {
+        case kAudioObjectPropertyBaseClass: RET_SCALAR(AudioClassID, IsVolume(id) ? kAudioLevelControlClassID : kAudioBooleanControlClassID);
+        case kAudioObjectPropertyClass:     RET_SCALAR(AudioClassID, IsVolume(id) ? kAudioVolumeControlClassID : kAudioMuteControlClassID);
+        case kAudioObjectPropertyOwner:     RET_SCALAR(AudioObjectID, kObjectID_Device);
+        case kAudioObjectPropertyOwnedObjects: *outSize = 0; return 0;
+        case kAudioControlPropertyScope:    RET_SCALAR(AudioObjectPropertyScope, kAudioObjectPropertyScopeOutput);
+        case kAudioControlPropertyElement:  RET_SCALAR(AudioObjectPropertyElement, (AudioObjectPropertyElement)(ch + 1));
+        }
+        if (IsMute(id)) {
+            if (a->mSelector == kAudioBooleanControlPropertyValue) RET_SCALAR(UInt32, atomic_load(&gVolMute[ch]) ? 1 : 0);
+            return kAudioHardwareUnknownPropertyError;
+        }
+        switch (a->mSelector) {
+        case kAudioLevelControlPropertyScalarValue:  RET_SCALAR(Float32, VolLoad(ch));
+        case kAudioLevelControlPropertyDecibelValue: RET_SCALAR(Float32, ScalarToDB(VolLoad(ch)));
+        case kAudioLevelControlPropertyDecibelRange: RET_SCALAR(AudioValueRange, ((AudioValueRange){ kVolMinDB, 0.0 }));
+        // The conversions read the value to convert from the output buffer.
+        case kAudioLevelControlPropertyConvertScalarToDecibels:
+            *outSize = sizeof(Float32);
+            if (out) { if (cap < sizeof(Float32)) return kAudioHardwareBadPropertySizeError;
+                       Float32 v = *(Float32 *)out; *(Float32 *)out = ScalarToDB(v < 0 ? 0 : v > 1 ? 1 : v); }
+            return 0;
+        case kAudioLevelControlPropertyConvertDecibelsToScalar:
+            *outSize = sizeof(Float32);
+            if (out) { if (cap < sizeof(Float32)) return kAudioHardwareBadPropertySizeError; *(Float32 *)out = DBToScalar(*(Float32 *)out); }
+            return 0;
         }
         return kAudioHardwareUnknownPropertyError;
     }
@@ -792,6 +902,38 @@ static OSStatus FTU_SetPropertyData(AudioServerPlugInDriverRef drv, AudioObjectI
         }
         return 0;
     }
+    if ((IsVolume(id) && (a->mSelector == kAudioLevelControlPropertyScalarValue || a->mSelector == kAudioLevelControlPropertyDecibelValue)) ||
+        (IsMute(id) && a->mSelector == kAudioBooleanControlPropertyValue)) {
+        const int ch = ControlChannel(id);
+        AudioObjectPropertyAddress ch1[2] = {
+            { kAudioLevelControlPropertyScalarValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain },
+            { kAudioLevelControlPropertyDecibelValue, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain } };
+        UInt32 nAddr = 2;
+        bool changed;
+        if (IsMute(id)) {
+            if (inSize < sizeof(UInt32)) return kAudioHardwareBadPropertySizeError;
+            bool m = *(const UInt32 *)data != 0;
+            changed = atomic_exchange(&gVolMute[ch], m) != m;
+            ch1[0].mSelector = kAudioBooleanControlPropertyValue; nAddr = 1;
+        } else {
+            if (inSize < sizeof(Float32)) return kAudioHardwareBadPropertySizeError;
+            Float32 v = *(const Float32 *)data;
+            if (!(v == v)) return kAudioHardwareIllegalOperationError;   // NaN
+            if (a->mSelector == kAudioLevelControlPropertyDecibelValue) v = DBToScalar(v);
+            v = v < 0 ? 0 : v > 1 ? 1 : v;
+            changed = VolLoad(ch) != v;
+            VolStore(ch, v);
+        }
+        if (changed) {
+            atomic_store(&gVolDirty, true);
+            AudioObjectPropertyAddress a0 = ch1[0], a1 = ch1[1];
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                AudioObjectPropertyAddress addr[2] = { a0, a1 };
+                gHost->PropertiesChanged(gHost, id, nAddr, addr);
+            });
+        }
+        return 0;
+    }
     if (IsStream(id) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat)) {
         if (inSize < sizeof(AudioStreamBasicDescription)) return kAudioHardwareBadPropertySizeError;
         const AudioStreamBasicDescription *f = data;
@@ -858,6 +1000,18 @@ static OSStatus FTU_EndIOOperation(AudioServerPlugInDriverRef d, AudioObjectID i
     (void)d; (void)id; (void)c; (void)op; (void)n; (void)ci; return 0;
 }
 
+// System volume on outputs 1/2, ramped over the buffer so changes don't click. IO thread only.
+static void ApplyVolume(float *buf, UInt32 frames) {
+    static float cur[2] = { -1.0f, -1.0f };
+    for (int ch = 0; ch < 2; ch++) {
+        float target = VolGain(ch), g = cur[ch] < 0 ? target : cur[ch];
+        if (g == 1.0f && target == 1.0f) { cur[ch] = 1.0f; continue; }
+        float step = frames ? (target - g) / (float)frames : 0.0f;
+        for (UInt32 i = 0; i < frames; i++) { g += step; buf[(size_t)i * FTU_CHANNELS + ch] *= g; }
+        cur[ch] = target;
+    }
+}
+
 static OSStatus FTU_DoIOOperation(AudioServerPlugInDriverRef drv, AudioObjectID dev, AudioObjectID stream, UInt32 client,
                                   UInt32 op, UInt32 frames, const AudioServerPlugInIOCycleInfo *ci, void *main, void *secondary) {
     (void)drv; (void)client; (void)secondary;
@@ -878,6 +1032,7 @@ static OSStatus FTU_DoIOOperation(AudioServerPlugInDriverRef drv, AudioObjectID 
             ftu_capture_read(d, t, frames, main);
     } else if (op == kAudioServerPlugInIOOperationWriteMix && stream == kObjectID_StreamOut) {
         uint64_t t = (uint64_t)ci->mOutputTime.mSampleTime;
+        ApplyVolume(main, frames);
         PeakUpdate(8, main, frames);
         // Input meters come from the newest captured block, so they work whenever the stream runs
         // (e.g. the mixer app's silent output keep-alive), not only when an app records.
