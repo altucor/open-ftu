@@ -11,7 +11,7 @@
 
 static ftu_mix g_mix;
 static double g_rate = 48000;
-static int g_usb = 5, g_present = 1, g_sets;
+static int g_usb = 5, g_present = 1, g_sets, g_clock;
 
 int ftuctl_be_open(char *err, size_t n) { if (!g_present) { snprintf(err, n, "not found"); return 1; } return 0; }
 void ftuctl_be_close(void) {}
@@ -21,10 +21,12 @@ int ftuctl_be_info(ftuctl_info *i, char *err, size_t n) {
     memset(i, 0, sizeof(*i));
     snprintf(i->name, sizeof i->name, "Mock FTU");
     i->sample_rate = g_rate; i->usb_buffer_ms = g_usb; i->latency_out = 96; i->safety_out = 281;
+    i->clock = g_clock; i->spdif_locked = 1; i->spdif_rate = 44100;
     return 0;
 }
 int ftuctl_be_set_rate(double r, char *err, size_t n) { (void)err; (void)n; g_rate = r; return 0; }
 int ftuctl_be_set_usb_buffer(int ms, char *err, size_t n) { (void)err; (void)n; g_usb = ms; return 0; }
+int ftuctl_be_set_clock(int k, char *err, size_t n) { (void)err; (void)n; g_clock = k; return 0; }
 int ftuctl_be_get_mix(ftu_mix *m, char *err, size_t n) { (void)err; (void)n; *m = g_mix; return 0; }
 int ftuctl_be_set_mix(const ftu_mix *m, char *err, size_t n) { (void)err; (void)n; g_mix = *m; g_sets++; return 0; }
 int ftuctl_be_get_meters(float p[16], char *err, size_t n) { (void)err; (void)n; for (int i = 0; i < 16; i++) p[i] = i ? 0.5f : 0.0f; return 0; }
@@ -72,6 +74,12 @@ static void rate_and_buffer(void) {
     CHECK_EQ(run("usb-buffer 3"), 2);
     CHECK_EQ(run("usb-buffer 13"), 2);
     CHECK_EQ(g_usb, 8);
+    CHECK_EQ(run("clock spdif"), 0);
+    CHECK_EQ(g_clock, 1);
+    CHECK(strstr(out, "S/PDIF") && strstr(out, "locked, 44100 Hz"));
+    CHECK_EQ(run("clock word"), 2);
+    CHECK_EQ(run("clock internal"), 0);
+    CHECK_EQ(g_clock, 0);
 }
 
 static void mix(void) {

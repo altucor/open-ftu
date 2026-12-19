@@ -16,6 +16,7 @@ static const char kUsage[] =
     "  status                         device, sample rate, USB buffer, latency\n"
     "  rate [44100|48000|88200|96000] show or set the sample rate\n"
     "  usb-buffer [4..12]             show or set the USB buffer in ms (latency vs. robustness)\n"
+    "  clock [internal|spdif]         show or set the clock source (on S/PDIF the rate follows the input)\n"
     "\n"
     "  mix show                       the 8 x 16 hardware mixer matrix, in dB\n"
     "  mix set <out> <src> <gain>     set one point: out 1..8 (or 1-2, all), src in1..in8 / daw1..daw8\n"
@@ -84,6 +85,8 @@ static int cmd_status(ctx *c) {
     fprintf(c->out, "device:      %s\n", i.name);
     fprintf(c->out, "sample rate: %.0f Hz\n", i.sample_rate);
     if (i.usb_buffer_ms >= 0) fprintf(c->out, "USB buffer:  %d ms\n", i.usb_buffer_ms);
+    if (i.clock >= 0) fprintf(c->out, "clock:       %s (S/PDIF input: %s)\n", i.clock ? "S/PDIF" : "internal",
+                              i.spdif_locked ? "locked" : "no signal");
     fprintf(c->out, "IO running:  %s\n", i.running ? "yes" : "no");
     fprintf(c->out, "output:      latency %u + safety offset %u frames (%.2f ms + app buffer)\n",
             i.latency_out, i.safety_out, 1000.0 * (i.latency_out + i.safety_out) / r);
@@ -117,6 +120,21 @@ static int cmd_usb_buffer(ctx *c, int argc, char **argv) {
     if (i.usb_buffer_ms < 0) return fail(c, "the installed driver has no USB buffer setting%s", "");
     fprintf(c->out, "USB buffer: %d ms (output latency %u + safety offset %u frames, as reported to apps)\n",
             i.usb_buffer_ms, i.latency_out, i.safety_out);
+    return 0;
+}
+
+static int cmd_clock(ctx *c, int argc, char **argv) {
+    if (argc >= 1) {
+        int k = !strcmp(argv[0], "internal") ? 0 : !strcmp(argv[0], "spdif") ? 1 : -1;
+        if (k < 0) return fail(c, "clock must be 'internal' or 'spdif', got '%s'", argv[0]);
+        if (ftuctl_be_set_clock(k, c->msg, sizeof c->msg)) return be_fail(c);
+    }
+    ftuctl_info i;
+    if (ftuctl_be_info(&i, c->msg, sizeof c->msg)) return be_fail(c);
+    if (i.clock < 0) return fail(c, "the installed driver has no clock source setting%s", "");
+    fprintf(c->out, "clock: %s, sample rate %.0f Hz\n", i.clock ? "S/PDIF" : "internal", i.sample_rate);
+    if (i.spdif_locked) fprintf(c->out, "S/PDIF input: locked, %d Hz\n", i.spdif_rate);
+    else fprintf(c->out, "S/PDIF input: no signal\n");
     return 0;
 }
 
@@ -313,7 +331,7 @@ int ftuctl_run(int argc, char **argv, FILE *out, FILE *err) {
     const char *cmd = argv[1];
     if (!strcmp(cmd, "version") || !strcmp(cmd, "--version")) { fprintf(out, "ftu-ctl %s\n", FTU_VERSION); return 0; }
 
-    static const char *const known[] = { "status", "rate", "usb-buffer", "mix", "fx", "meters" };
+    static const char *const known[] = { "status", "rate", "usb-buffer", "clock", "mix", "fx", "meters" };
     int ok = 0;
     for (size_t i = 0; i < sizeof known / sizeof known[0]; i++) ok |= !strcmp(cmd, known[i]);
     if (!ok) { fprintf(err, "ftu-ctl: unknown command '%s' (see ftu-ctl --help)\n", cmd); return 2; }
@@ -325,6 +343,7 @@ int ftuctl_run(int argc, char **argv, FILE *out, FILE *err) {
     if (!strcmp(cmd, "status")) r = cmd_status(&c);
     else if (!strcmp(cmd, "rate")) r = cmd_rate(&c, sub_argc, sub_argv);
     else if (!strcmp(cmd, "usb-buffer")) r = cmd_usb_buffer(&c, sub_argc, sub_argv);
+    else if (!strcmp(cmd, "clock")) r = cmd_clock(&c, sub_argc, sub_argv);
     else if (!strcmp(cmd, "mix")) r = cmd_mix(&c, sub_argc, sub_argv);
     else if (!strcmp(cmd, "fx")) r = cmd_fx(&c, sub_argc, sub_argv);
     else r = cmd_meters(&c, sub_argc, sub_argv);

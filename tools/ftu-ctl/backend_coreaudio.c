@@ -12,6 +12,8 @@
 #define kPropUsbBufferMs     'fusb'
 #define kPropMixer           'fmix'
 #define kPropMeters          'fmtr'
+#define kPropClock           'fclk'
+#define kPropClockStatus     'fcls'
 
 static AudioObjectID gDev = kAudioObjectUnknown;
 
@@ -85,6 +87,31 @@ int ftuctl_be_info(ftuctl_info *i, char *err, size_t n) {
         if (CFGetTypeID(v) == CFNumberGetTypeID() && CFNumberGetValue(v, kCFNumberSInt32Type, &ms)) i->usb_buffer_ms = ms;
         CFRelease(v);
     }
+    i->clock = -1;
+    if ((v = get_plist(kPropClock, &st))) {
+        SInt32 c;
+        if (CFGetTypeID(v) == CFNumberGetTypeID() && CFNumberGetValue(v, kCFNumberSInt32Type, &c)) i->clock = c;
+        CFRelease(v);
+    }
+    if ((v = get_plist(kPropClockStatus, &st))) {
+        if (CFGetTypeID(v) == CFDictionaryGetTypeID()) {
+            CFTypeRef l = CFDictionaryGetValue(v, CFSTR("locked")), r2 = CFDictionaryGetValue(v, CFSTR("rate"));
+            i->spdif_locked = l == kCFBooleanTrue;
+            SInt32 hz = 0;
+            if (r2 && CFGetTypeID(r2) == CFNumberGetTypeID() && CFNumberGetValue(r2, kCFNumberSInt32Type, &hz)) i->spdif_rate = hz;
+        }
+        CFRelease(v);
+    }
+    return 0;
+}
+
+int ftuctl_be_set_clock(int clock, char *err, size_t n) {
+    SInt32 v = clock;
+    CFNumberRef num = CFNumberCreate(NULL, kCFNumberSInt32Type, &v);
+    OSStatus st = set_plist(kPropClock, num);
+    CFRelease(num);
+    if (st) { snprintf(err, n, "setting the clock source failed (%d). Is the open-ftu driver up to date?", (int)st); return 1; }
+    usleep(300000);   // applied through a configuration change
     return 0;
 }
 
