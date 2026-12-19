@@ -198,6 +198,28 @@ struct Segments: View {
     }
 }
 
+/// A small "?" button that shows an explanation in a popover.
+struct HelpButton: View {
+    let title: String
+    let text: String
+    @State private var shown = false
+    var body: some View {
+        Button { shown.toggle() } label: {
+            Image(systemName: "questionmark.circle").font(.system(size: 13))
+                .foregroundStyle(Theme.text2)
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .popover(isPresented: $shown, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(text).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14).frame(width: 300)
+        }
+    }
+}
+
 /// Pill-style menu for header settings.
 struct PillMenu<T: Hashable>: View {
     let title: String
@@ -688,8 +710,22 @@ struct ContentView: View {
                 Spacer()
                 PillMenu(title: "Rate", options: [44100.0, 48000.0, 88200.0, 96000.0],
                          label: { String(format: "%.1f kHz", $0 / 1000) }, selection: model.sampleRate) { model.setRate($0) }
-                Toggle("Meters", isOn: $model.keepAlive).toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
-                    .help("Run the audio stream while this window is open, so meters work with no other app playing. The interface may click when the stream starts and stops.")
+                HStack(spacing: 4) {
+                    Toggle("Always-on meters", isOn: $model.keepAlive).toggleStyle(.switch).controlSize(.mini)
+                        .font(.system(size: 12))
+                    HelpButton(title: "Always-on meters", text: """
+                        The meters only move while the audio stream runs, and the stream normally \
+                        runs only while some app plays or records through the interface.
+
+                        When this is on, FTU Mixer starts the stream itself (it plays silence) for as \
+                        long as its window is open, so the meters work even when nothing else uses \
+                        the interface.
+
+                        The interface may click when the stream starts and stops, and it keeps the \
+                        USB stream busy while the window is open. Leave it off unless you need meters \
+                        with no other audio app running.
+                        """)
+                }
                 PillMenu(title: "USB buffer", options: Array(4...12), label: { "\($0) ms" },
                          selection: model.usbBufferMs) { model.setUsbBuffer($0) }
             }
