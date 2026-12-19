@@ -341,6 +341,9 @@ static int StartStreamLocked(ftu_dev *d) {
     return r;
 }
 
+static void ArmSpdif(ftu_dev *d);
+static void FollowExtClock(void);
+
 static void DeviceArrived(ftu_dev *d) {
     if (gClock == FTU_CLOCK_INTERNAL) ftu_set_rate(d, (uint32_t)gSampleRate);   // device boots at its own rate; keep ours
     pthread_mutex_lock(&gLock);
@@ -351,6 +354,7 @@ static void DeviceArrived(ftu_dev *d) {
     atomic_store(&gDevicePresent, true);
     LOG("FTUltra: device opened");
     KickMixer(true);                                        // restore the saved mixer state
+    if (gClock == FTU_CLOCK_SPDIF) { ArmSpdif(d); FollowExtClock(); }
     NotifyDeviceList();
 }
 
@@ -410,12 +414,34 @@ static void FollowExtClock(void) {
     }
 }
 
-// Reads the S/PDIF input state (every second, from the watch thread).
+// The status block's rate is the rate the device runs at, and the device only takes the input's
+// rate once the S/PDIF capture alt setting has been selected. So while no stream runs on S/PDIF,
+// select it briefly (ftu_select_clock) before reading. Called with gUsbCtlLock held.
+static int ReadExtClockLocked(ftu_dev *d, ftu_ext_clock *c) {
+    if (gClock == FTU_CLOCK_SPDIF && !ftu_stream_running(d)) {
+        int r = ftu_select_clock(d, FTU_CLOCK_SPDIF, 0);
+        if (r) return r;
+        usleep(100 * 1000);
+    }
+    return ftu_get_ext_clock(d, c);
+}
+
+// Right after switching to S/PDIF: learn the input's rate now, not at the next poll.
+static void ArmSpdif(ftu_dev *d) {
+    ftu_ext_clock c;
+    pthread_mutex_lock(&gUsbCtlLock);
+    int r = ReadExtClockLocked(d, &c);
+    pthread_mutex_unlock(&gUsbCtlLock);
+    if (!r) { atomic_store(&gExtLocked, c.locked != 0); atomic_store(&gExtRate, c.rate); }
+}
+
+// Reads the S/PDIF input state (every second, from the watch thread). The lock bit is valid on
+// either clock; the rate is the input's only while on S/PDIF.
 static void PollExtClock(void) {
     pthread_mutex_lock(&gUsbCtlLock);
     ftu_dev *d = gDev;
     ftu_ext_clock c = { 0, 0 };
-    int r = d ? ftu_get_ext_clock(d, &c) : -1;
+    int r = d ? ReadExtClockLocked(d, &c) : -1;
     pthread_mutex_unlock(&gUsbCtlLock);
     if (r) return;
     bool lockChanged = atomic_exchange(&gExtLocked, c.locked != 0) != (c.locked != 0);
@@ -597,6 +623,7 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
         gClock = (UInt32)gPendingClock;
         gPendingClock = -1;
         if (gClock == FTU_CLOCK_SPDIF) {
+            if (dev && !ftu_stream_running(dev)) ArmSpdif(dev);
             Float64 r = SpdifRate();
             if (r != gSampleRate) gPendingRate = r;
         } else if (dev && gPendingRate <= 0) {
