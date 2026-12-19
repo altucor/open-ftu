@@ -7,6 +7,7 @@
 import CoreAudio
 import Foundation
 import SwiftUI
+import AppKit
 
 let kMute: Int = -32768          // 0x8000 in the driver's 1/256 dB units
 let kMinDB: Double = -70         // fader bottom; below this the point is muted
@@ -145,7 +146,11 @@ final class MixerModel: ObservableObject {
         // .common modes: keep the meters running while a knob or fader is being dragged
         // (mouse tracking runs the run loop in a mode default-mode timers don't fire in).
         let t = Timer(timeInterval: 1.0 / 25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollMeters() }
+            MainActor.assumeIsolated {
+                // No meter work while the window is hidden, minimised or fully covered.
+                guard NSApplication.shared.occlusionState.contains(.visible) else { return }
+                self?.pollMeters()
+            }
         }
         RunLoop.main.add(t, forMode: .common)
         meterTimer = t
