@@ -36,7 +36,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "push" ]; then v="${{ inputs.version }}"
           elif [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"
-          else v=$(sed -n 's/^set(FTU_VERSION "\([^"]*\)".*/\1/p' CMakeLists.txt); fi
+          else v=$(sed -n 's/^ *set(FTU_VERSION "\([^"]*\)".*/\1/p' CMakeLists.txt); fi
           [ -n "$v" ] || { echo "no version"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "hash=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"

@@ -109,7 +109,7 @@ the installer's title and file names.
 To make a release:
 
 1. Pick the version: patch (`1.0.1`) for fixes, minor (`1.1.0`) for new features, major (`2.0.0`) for breaking changes.
-2. Set it as the default in `CMakeLists.txt` (`set(FTU_VERSION "1.1.0" ...)`) and push that to
+2. Set it as the default in `CMakeLists.txt` (`set(FTU_VERSION "1.1.0")`) and push that to
    `master`, so development builds after the release show the new number. The release build itself
    takes its version from the tag.
 3. Tag the commit on `master` and push the tag:
