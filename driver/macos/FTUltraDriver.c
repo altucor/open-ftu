@@ -400,6 +400,9 @@ static OSStatus FTU_Initialize(AudioServerPlugInDriverRef inDriver, AudioServerP
     if (inDriver != gDriverRef) return kAudioHardwareBadObjectError;
     gLog = os_log_create(FTU_LOG_SUBSYSTEM, "driver");
     gHost = inHost;
+#ifdef FTU_VERSION
+    LOG("FTUltra: open-ftu driver %{public}s", FTU_VERSION);
+#endif
     LoadSettings();
     UpdateTicksPerFrame();               // after LoadSettings: the saved rate may differ
     atomic_store(&gQuit, false);

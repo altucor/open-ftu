@@ -754,5 +754,15 @@ struct FTUMixerApp: App {
         WindowGroup("FTU Mixer") { ContentView() }
             .windowResizability(.contentMinSize)
             .defaultSize(width: 1180, height: 860)
+            .commands {
+                // About shows the full version, commit included (1.0.0+abc1234).
+                CommandGroup(replacing: .appInfo) {
+                    Button("About FTU Mixer") {
+                        let full = Bundle.main.object(forInfoDictionaryKey: "OpenFTUVersion") as? String ?? "?"
+                        NSApplication.shared.orderFrontStandardAboutPanel(options: [.applicationVersion: full, .version: ""])
+                        NSApplication.shared.activate(ignoringOtherApps: true)
+                    }
+                }
+            }
     }
 }

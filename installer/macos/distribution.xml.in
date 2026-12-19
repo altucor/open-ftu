@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
-    <title>open-ftu @VERSION@: Fast Track Ultra 8R driver</title>
+    <title>open-ftu @FULL_VERSION@: Fast Track Ultra 8R driver</title>
     <welcome file="Welcome.txt"/>
     <license file="License.txt"/>
     <conclusion file="Conclusion.txt"/>

@@ -3,7 +3,8 @@
 #
 #   build-installer.sh <cmake build dir> <output dir>
 #
-# Env: FTU_VERSION, FTU_BUNDLE_ID_PREFIX (set by the CMake 'installer' target),
+# Env: FTU_VERSION, FTU_VERSION_FULL, FTU_VERSION_FILE, FTU_BUNDLE_ID_PREFIX (set by the CMake
+#      'installer' target),
 #      FTU_INSTALLER_IDENTITY  optional "Developer ID Installer: ..." to sign the pkg.
 # Needs no root: files are staged with `cmake --install --prefix`.
 set -euo pipefail
@@ -11,8 +12,11 @@ export COPYFILE_DISABLE=1
 
 BUILD=$(cd "$1" && pwd)
 OUT=$(mkdir -p "$2" && cd "$2" && pwd)
+rm -f "$OUT"/open-ftu-*.pkg "$OUT"/open-ftu-*.dmg   # no stale builds next to the new ones
 HERE=$(cd "$(dirname "$0")" && pwd)
-VERSION=${FTU_VERSION:?}
+VERSION=${FTU_VERSION:?}                       # x.y.z: package versions must be numeric
+FULL=${FTU_VERSION_FULL:-$VERSION}             # 1.0.0+abc1234: shown to people
+FILEV=${FTU_VERSION_FILE:-$VERSION}            # 1.0.0-abc1234: file names
 PREFIX=${FTU_BUNDLE_ID_PREFIX:-org.openftu}
 WORK="$BUILD/installer-work"
 
@@ -47,7 +51,7 @@ if [ -d "$BUILD/bin/FTU Mixer.app" ]; then component mixer; HAVE_MIXER=1; else H
 component tools
 
 echo "== product archive"
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@PREFIX@/$PREFIX/g" "$HERE/distribution.xml.in" > "$WORK/distribution.xml"
+sed -e "s/@VERSION@/$VERSION/g" -e "s/@FULL_VERSION@/$FULL/g" -e "s/@PREFIX@/$PREFIX/g" "$HERE/distribution.xml.in" > "$WORK/distribution.xml"
 if [ "$HAVE_MIXER" = 0 ]; then
   # Drop the mixer choice if the app was not built.
   sed -i '' -e '/<line choice="mixer"\/>/d' -e '/<choice id="mixer"/,/<\/choice>/d' -e '/pkg.mixer/d' "$WORK/distribution.xml"
@@ -55,7 +59,7 @@ fi
 mkdir -p "$WORK/resources"
 cp "$HERE/resources/"* "$WORK/resources/"
 cp "$HERE/../../LICENSE" "$WORK/resources/License.txt"
-PKG="$OUT/open-ftu-$VERSION.pkg"
+PKG="$OUT/open-ftu-$FILEV.pkg"
 productbuild --distribution "$WORK/distribution.xml" --package-path "$WORK/pkgs" --resources "$WORK/resources" "$WORK/unsigned.pkg" >/dev/null
 if [ -n "${FTU_INSTALLER_IDENTITY:-}" ]; then
   productsign --sign "$FTU_INSTALLER_IDENTITY" "$WORK/unsigned.pkg" "$PKG"
@@ -71,7 +75,7 @@ cp "$PKG" "$DMGROOT/Install open-ftu.pkg"
 cp "$HERE/scripts/uninstall.sh" "$DMGROOT/Uninstall open-ftu.command"
 chmod +x "$DMGROOT/Uninstall open-ftu.command"
 cp "$HERE/resources/ReadMe.txt" "$DMGROOT/ReadMe.txt"
-DMG="$OUT/open-ftu-$VERSION.dmg"
+DMG="$OUT/open-ftu-$FILEV.dmg"
 rm -f "$DMG"
-hdiutil create -quiet -volname "open-ftu $VERSION" -srcfolder "$DMGROOT" -fs HFS+ -format UDZO "$DMG"
+hdiutil create -quiet -volname "open-ftu $FULL" -srcfolder "$DMGROOT" -fs HFS+ -format UDZO "$DMG"
 echo "  $DMG"

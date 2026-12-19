@@ -8,7 +8,7 @@ set(FTU_SHARE_DIR "usr/local/share/open-ftu" CACHE STRING "Support files install
 # Version and debug/release flags for every target of ours.
 function(ftu_target_defaults target)
   target_compile_options(${target} PRIVATE ${FTU_WARNINGS})
-  target_compile_definitions(${target} PRIVATE FTU_VERSION="${PROJECT_VERSION}" $<$<CONFIG:Debug>:FTU_DEBUG=1>)
+  target_compile_definitions(${target} PRIVATE FTU_VERSION="${FTU_VERSION_FULL}" $<$<CONFIG:Debug>:FTU_DEBUG=1>)
 endfunction()
 
 # Signs a target after it is built (ad-hoc unless FTU_CODESIGN_IDENTITY is set). Code on Apple

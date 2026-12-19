@@ -8,6 +8,8 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>@FTU_VERSION@</string>
     <key>CFBundleVersion</key><string>@FTU_BUILD_NUMBER@</string>
+    <key>CFBundleGetInfoString</key><string>open-ftu @FTU_VERSION_FULL@</string>
+    <key>OpenFTUVersion</key><string>@FTU_VERSION_FULL@</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
