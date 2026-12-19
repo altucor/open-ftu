@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icons/banner.png" alt="open-ftu" width="100%"></p>
+
 # open-ftu
 
 Open-source driver for the **M-Audio Fast Track Ultra 8R** (and the Fast Track Ultra) on modern macOS,
@@ -78,6 +80,7 @@ mixer/macos/     FTU Mixer, a SwiftUI app
 tools/           ftu-ctl (command layer + Core Audio backend), ftu-probe, ftu-loopback (analysis + I/O)
 tests/           unit tests (ctest), no hardware needed
 installer/macos/ pkg/dmg builder, install scripts, uninstaller
+assets/icons/    app/driver icon and README banner: SVG sources, renders, make-icons.sh
 docs/            protocol analysis, driver design, hardware findings
 ```
 

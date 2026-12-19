@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Simplified icon for 16 and 32 px: wordmark, knob and LEDs only, heavier shapes. -->
+  <defs>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f1f2f4"/>
+      <stop offset="0.5" stop-color="#cdd0d5"/>
+      <stop offset="1" stop-color="#9a9ea6"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#7d8189"/>
+    </linearGradient>
+    <pattern id="brush" width="1024" height="6" patternUnits="userSpaceOnUse">
+      <rect width="1024" height="2" fill="#ffffff" opacity="0.18"/>
+      <rect y="3" width="1024" height="1" fill="#5a5e66" opacity="0.08"/>
+    </pattern>
+    <radialGradient id="knob" cx="0.38" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#5b5e64"/>
+      <stop offset="0.45" stop-color="#1d1e21"/>
+      <stop offset="1" stop-color="#050506"/>
+    </radialGradient>
+    <linearGradient id="knobSkirt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3c41"/>
+      <stop offset="1" stop-color="#0b0b0c"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f5f7"/>
+      <stop offset="0.5" stop-color="#a7abb2"/>
+      <stop offset="1" stop-color="#e2e4e8"/>
+    </linearGradient>
+    <radialGradient id="hole" cx="0.5" cy="0.4" r="0.6">
+      <stop offset="0" stop-color="#2a2b2e"/>
+      <stop offset="1" stop-color="#000000"/>
+    </radialGradient>
+    <radialGradient id="ledRed" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffd0c8"/>
+      <stop offset="0.35" stop-color="#ff3b2a"/>
+      <stop offset="1" stop-color="#8a0d05"/>
+    </radialGradient>
+    <radialGradient id="ledGreen" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#e2ffd8"/>
+      <stop offset="0.35" stop-color="#36e04a"/>
+      <stop offset="1" stop-color="#0b6a17"/>
+    </radialGradient>
+    <radialGradient id="glowRed"><stop offset="0" stop-color="#ff3b2a" stop-opacity="0.55"/><stop offset="1" stop-color="#ff3b2a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="glowGreen"><stop offset="0" stop-color="#36e04a" stop-opacity="0.55"/><stop offset="1" stop-color="#36e04a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="screw" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#6c7078"/>
+      <stop offset="1" stop-color="#1e2024"/>
+    </radialGradient>
+    <clipPath id="shape"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14"/>
+      <feOffset dy="12"/>
+      <feComponentTransfer><feFuncA type="linear" slope="0.35"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#shadow)"><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#panel)"/></g>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="none" stroke="#5d6169" stroke-width="16"/>
+  <text x="512" y="430" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-weight="900" font-size="300" fill="#0d0e10">FTU</text>
+  <circle cx="512" cy="690" r="170" fill="#0b0b0c"/>
+  <circle cx="512" cy="686" r="140" fill="url(#knob)"/>
+  <line x1="512" y1="686" x2="600" y2="598" stroke="#ffffff" stroke-width="40" stroke-linecap="round"/>
+  <circle cx="230" cy="720" r="54" fill="url(#ledRed)" stroke="#1a1b1e" stroke-width="10"/>
+  <circle cx="794" cy="720" r="54" fill="url(#ledGreen)" stroke="#1a1b1e" stroke-width="10"/>
+</svg>

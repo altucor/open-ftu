@@ -77,5 +77,15 @@ chmod +x "$DMGROOT/Uninstall open-ftu.command"
 cp "$HERE/resources/ReadMe.txt" "$DMGROOT/ReadMe.txt"
 DMG="$OUT/open-ftu-$FILEV.dmg"
 rm -f "$DMG"
-hdiutil create -quiet -volname "open-ftu $FULL" -srcfolder "$DMGROOT" -fs HFS+ -format UDZO "$DMG"
+# Build it writable first, to give the mounted volume the app icon, then compress.
+ICNS="$HERE/../../assets/icons/AppIcon.icns"
+hdiutil create -quiet -volname "open-ftu $FULL" -srcfolder "$DMGROOT" -fs HFS+ -format UDRW "$WORK/rw.dmg"
+MNT=$(hdiutil attach -nobrowse -noautoopen -readwrite "$WORK/rw.dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')
+if [ -n "$MNT" ] && [ -f "$ICNS" ] && command -v SetFile >/dev/null; then
+  cp "$ICNS" "$MNT/.VolumeIcon.icns"
+  SetFile -c icnC "$MNT/.VolumeIcon.icns"
+  SetFile -a C "$MNT"
+fi
+[ -n "$MNT" ] && hdiutil detach -quiet "$MNT"
+hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -o "$DMG"
 echo "  $DMG"

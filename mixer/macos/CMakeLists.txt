@@ -2,7 +2,8 @@
 find_program(SWIFTC swiftc REQUIRED)
 
 file(GLOB FTU_MIXER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/FTUMixer/*.swift)
-configure_file(FTUMixer/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY)
+configure_file(FTUMixer/Info.plist.in ${CMAKE_CURRENT_BINARY_DIR}/Info.plist @ONLY
+               FILE_PERMISSIONS OWNER_READ OWNER_WRITE GROUP_READ WORLD_READ)
 
 set(_app "${CMAKE_BINARY_DIR}/bin/FTU Mixer.app")
 set(_exe "${_app}/Contents/MacOS/FTUMixer")
@@ -32,9 +33,12 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -E make_directory "${_app}/Contents/MacOS"
   COMMAND lipo -create ${_slices} -output "${_exe}"
   COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" "${_app}/Contents/Info.plist"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${_app}/Contents/Resources"
+  COMMAND ${CMAKE_COMMAND} -E copy "${PROJECT_SOURCE_DIR}/assets/icons/AppIcon.icns" "${_app}/Contents/Resources/AppIcon.icns"
   COMMAND codesign --force --sign "${FTU_CODESIGN_IDENTITY}" "${_app}"
   DEPENDS ${FTU_MIXER_SOURCES} ftu_core "${CMAKE_CURRENT_SOURCE_DIR}/FTUMixer/Bridging.h"
           "${PROJECT_SOURCE_DIR}/core/include/ftu/mixer.h" "${CMAKE_CURRENT_BINARY_DIR}/Info.plist"
+          "${PROJECT_SOURCE_DIR}/assets/icons/AppIcon.icns"
   COMMENT "Building FTU Mixer.app (${_archs})"
   COMMAND_EXPAND_LISTS
   VERBATIM)

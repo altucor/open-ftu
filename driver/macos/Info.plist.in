@@ -18,6 +18,8 @@
 	<string>@FTU_VERSION@</string>
 	<key>CFBundleVersion</key>
 	<string>@FTU_BUILD_NUMBER@</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleGetInfoString</key>
 	<string>open-ftu @FTU_VERSION_FULL@</string>
 	<key>OpenFTUVersion</key>
