@@ -109,11 +109,18 @@ static atomic_bool gVolDirty;
 
 static float VolLoad(int ch) { uint32_t b = atomic_load(&gVolScalar[ch]); float v; memcpy(&v, &b, 4); return v; }
 static void VolStore(int ch, float v) { uint32_t b; memcpy(&b, &v, 4); atomic_store(&gVolScalar[ch], b); }
-static float ScalarToDB(float s) { return s <= 0.0f ? kVolMinDB : kVolMinDB * (1.0f - s); }
+// Slider taper: gain = slider^2, i.e. 40 * log10(slider) dB, close to how loud the slider feels:
+// half way is -12 dB, a quarter -24 dB, 10 % -40 dB; below ~2.5 % it reaches the -64 dB floor.
+// (A straight line in dB put half way at -32 dB, which sounded nearly silent.)
+static float ScalarToDB(float s) {
+    if (s <= 0.0f) return kVolMinDB;
+    float db = 40.0f * log10f(s > 1.0f ? 1.0f : s);
+    return db < kVolMinDB ? kVolMinDB : db;
+}
 static float DBToScalar(float db) {
     if (db <= kVolMinDB) return 0.0f;
     if (db >= 0.0f) return 1.0f;
-    return 1.0f - db / kVolMinDB;
+    return powf(10.0f, db / 40.0f);
 }
 // Whether outs 1/2 follow the system volume at all ('fsvo', a switch in FTU Mixer). When off they
 // always play at full level, so a low or muted Mac volume can't silence a DAW; the volume and mute
