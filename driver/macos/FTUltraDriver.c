@@ -1274,6 +1274,9 @@ static OSStatus FTU_StartIO(AudioServerPlugInDriverRef drv, AudioObjectID id, UI
     ftu_dev *dev = gDev;
     if (!dev) st = kAudioHardwareNotRunningError;
     else if (gIOClients == 0) {
+        // The idle stream (S/PDIF clock) is restarted for the first app: its output position has
+        // moved on from where the HAL's timeline puts the app's audio, which then went unheard.
+        if (ftu_stream_running(dev)) ftu_stream_stop(dev);
         if (StartStreamLocked(dev)) st = kAudioHardwareUnspecifiedError;
         else { gIOClients = 1; gTimeStampSeed++; }
     } else gIOClients++;
