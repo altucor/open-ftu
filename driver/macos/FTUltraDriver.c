@@ -414,9 +414,10 @@ static void FollowExtClock(void) {
     }
 }
 
-// The status block's rate is the rate the device runs at, and the device only takes the input's
-// rate once the S/PDIF capture alt setting has been selected. So while no stream runs on S/PDIF,
-// select it briefly (ftu_select_clock) before reading. Called with gUsbCtlLock held.
+// The status block's rate is the rate the device runs at, and the device only follows the input
+// while the S/PDIF capture alt setting is selected. So while no stream runs on S/PDIF, select it
+// (ftu_select_clock leaves it selected, which also keeps S/PDIF in on the hardware mixer's
+// inputs 7/8) before reading. Called with gUsbCtlLock held.
 static int ReadExtClockLocked(ftu_dev *d, ftu_ext_clock *c) {
     if (gClock == FTU_CLOCK_SPDIF && !ftu_stream_running(d)) {
         int r = ftu_select_clock(d, FTU_CLOCK_SPDIF, 0);
@@ -437,14 +438,12 @@ static void ArmSpdif(ftu_dev *d) {
 
 // Reads the S/PDIF input state (every second, from the watch thread). The lock bit is valid on
 // either clock; the rate is the input's only while on S/PDIF. It only reads: selecting the clock
-// re-clocks the device, which glitches the hardware mixer (direct monitoring), so that happens
-// only when a signal appears while idle on S/PDIF, not on every poll.
+// re-clocks the device, which glitches the hardware mixer (direct monitoring).
 static void PollExtClock(void) {
     pthread_mutex_lock(&gUsbCtlLock);
     ftu_dev *d = gDev;
     ftu_ext_clock c = { 0, 0 };
     int r = d ? ftu_get_ext_clock(d, &c) : -1;
-    if (!r && c.locked && !atomic_load(&gExtLocked)) r = ReadExtClockLocked(d, &c);   // signal appeared
     pthread_mutex_unlock(&gUsbCtlLock);
     if (r) return;
     bool lockChanged = atomic_exchange(&gExtLocked, c.locked != 0) != (c.locked != 0);
@@ -630,7 +629,7 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
             Float64 r = SpdifRate();
             if (r != gSampleRate) gPendingRate = r;
         } else if (dev && gPendingRate <= 0) {
-            int r = ftu_set_rate(dev, (uint32_t)gSampleRate);   // the device was following the input
+            int r = ftu_select_clock(dev, FTU_CLOCK_INTERNAL, (uint32_t)gSampleRate);   // back from following the input
             if (r) LOG("FTUltra: set rate failed %{public}s", ftu_strerror(r));
         }
         LOG("FTUltra: clock source now %{public}s", gClock == FTU_CLOCK_SPDIF ? "S/PDIF" : "internal");
