@@ -761,6 +761,27 @@ struct ContentView: View {
                 Text("MIX FOR").font(.system(size: 11, weight: .semibold)).kerning(0.8).foregroundStyle(Theme.text2)
                 Segments(items: (0..<4).map(pairName), selection: $model.pair)
                 Spacer()
+                HStack(spacing: 4) {
+                    Toggle("Mac volume on Out 1/2", isOn: Binding(get: { model.useSystemVolume },
+                                                                   set: { model.setUseSystemVolume($0) }))
+                        .toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
+                    if model.useSystemVolume && model.systemVolumeSilent {
+                        Image(systemName: "speaker.slash.fill").font(.system(size: 11)).foregroundStyle(.orange)
+                            .help("The Mac volume for outputs 1/2 is muted or at zero, so nothing plays on them.")
+                    }
+                    HelpButton(title: "Mac volume on Out 1/2", text: """
+                        On: the Mac's volume keys, menu bar slider and mute control outputs 1/2 \
+                        whenever the interface is the Mac's main output.
+
+                        That volume stays in effect when another device becomes the main output, \
+                        and it also applies to DAWs playing on outputs 1/2. If it was left low or \
+                        muted, a DAW sounds quiet or silent there (an orange icon shows when it is \
+                        muted or at zero).
+
+                        Off: outputs 1/2 always play at full level and the Mac volume is ignored. \
+                        Its setting is kept for when you turn this back on.
+                        """)
+                }
                 PresetMenu(model: model)
                 Button("Reset to defaults") { model.resetDefaults() }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium))

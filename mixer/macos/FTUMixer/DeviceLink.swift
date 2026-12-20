@@ -6,6 +6,7 @@ import Foundation
 let kFTUDeviceUID = "FTUltra8R_UID" as CFString
 let kPropMixer: AudioObjectPropertySelector = 0x666D_6978      // 'fmix'
 let kPropUsbBuffer: AudioObjectPropertySelector = 0x6675_7362  // 'fusb'
+let kPropSysVolume: AudioObjectPropertySelector = 0x6673_766F  // 'fsvo' 1: outs 1/2 follow the Mac volume
 let kPropClock: AudioObjectPropertySelector = 0x6663_6C6B      // 'fclk' 0 internal, 1 S/PDIF
 let kPropClockStatus: AudioObjectPropertySelector = 0x6663_6C73 // 'fcls' { locked, rate }
 let kPropMeters: AudioObjectPropertySelector = 0x666D_7472     // 'fmtr'
@@ -91,6 +92,29 @@ enum DeviceLink {
             if AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &v) == noErr { total += v }
         }
         return total
+    }
+
+    /// True if the Mac volume on output 1 or 2 is muted or at zero.
+    static func systemVolumeSilent(_ dev: AudioObjectID) -> Bool {
+        for ch: UInt32 in [1, 2] {
+            var a = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute, mScope: kAudioObjectPropertyScopeOutput, mElement: ch)
+            var m: UInt32 = 0, size = UInt32(4)
+            if AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &m) == noErr, m != 0 { return true }
+            a.mSelector = kAudioDevicePropertyVolumeScalar
+            var v: Float32 = 1; size = 4
+            if AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &v) == noErr, v <= 0 { return true }
+        }
+        return false
+    }
+
+    /// Calls `handler` on the main queue when the Mac volume or mute of output 1 or 2 changes.
+    static func listenSystemVolume(_ dev: AudioObjectID, _ handler: @escaping @MainActor () -> Void) {
+        for ch: UInt32 in [1, 2] {
+            for sel in [kAudioDevicePropertyMute, kAudioDevicePropertyVolumeScalar] {
+                var a = AudioObjectPropertyAddress(mSelector: sel, mScope: kAudioObjectPropertyScopeOutput, mElement: ch)
+                AudioObjectAddPropertyListenerBlock(dev, &a, DispatchQueue.main) { _, _ in MainActor.assumeIsolated { handler() } }
+            }
+        }
     }
 
     /// Calls `handler` on the main queue whenever one of the selectors changes on `obj`.

@@ -95,6 +95,8 @@ final class MixerModel: ObservableObject {
     @Published var fxFeedback = 64.0
     @Published var sampleRate = 48000.0
     @Published var usbBufferMs = 5
+    @Published var useSystemVolume = true   // outs 1/2 follow the Mac volume
+    @Published var systemVolumeSilent = false
     @Published var clockSource = 0          // 0 internal, 1 S/PDIF
     @Published var spdifLocked = false
     @Published var latencyMs = 0.0
@@ -162,7 +164,8 @@ final class MixerModel: ObservableObject {
                 guard let self, !self.inFlight, Date().timeIntervalSince(self.lastSend) > 0.5 else { return }
                 self.refreshMixer()
             }
-            DeviceLink.listen(dev, [kPropUsbBuffer, kPropClock, kPropClockStatus, kAudioDevicePropertyNominalSampleRate,
+            DeviceLink.listenSystemVolume(dev) { [weak self] in self?.refreshSettings() }
+            DeviceLink.listen(dev, [kPropUsbBuffer, kPropSysVolume, kPropClock, kPropClockStatus, kAudioDevicePropertyNominalSampleRate,
                                     kAudioDevicePropertySafetyOffset]) { [weak self] in self?.refreshSettings() }
         }
         refresh()
@@ -177,6 +180,8 @@ final class MixerModel: ObservableObject {
         guard let dev else { return }
         if let ms = DeviceLink.getPlist(dev, kPropUsbBuffer) as? Int { usbBufferMs = ms }
         if let c = DeviceLink.getPlist(dev, kPropClock) as? Int { clockSource = c }
+        if let v = DeviceLink.getPlist(dev, kPropSysVolume) as? Int { useSystemVolume = v != 0 }
+        systemVolumeSilent = DeviceLink.systemVolumeSilent(dev)
         if let s = DeviceLink.getPlist(dev, kPropClockStatus) as? [String: Any] { spdifLocked = s["locked"] as? Bool ?? false }
         sampleRate = DeviceLink.sampleRate(dev)
         latencyMs = sampleRate > 0 ? Double(DeviceLink.outputLatencyFrames(dev)) / sampleRate * 1000 : 0
@@ -353,6 +358,7 @@ final class MixerModel: ObservableObject {
     private func push(_ d: [String: Any]) { presetModified = true; pendingDict.merge(d) { $1 }; flush() }
 
     func setUsbBuffer(_ ms: Int) { if let dev { DeviceLink.setPlist(dev, kPropUsbBuffer, NSNumber(value: ms)) } }
+    func setUseSystemVolume(_ on: Bool) { if let dev { DeviceLink.setPlist(dev, kPropSysVolume, NSNumber(value: on ? 1 : 0)) } }
     func setClock(_ c: Int) { if let dev { DeviceLink.setPlist(dev, kPropClock, NSNumber(value: c)) } }
     func setRate(_ r: Double) { if let dev { DeviceLink.setSampleRate(dev, r) } }
 
