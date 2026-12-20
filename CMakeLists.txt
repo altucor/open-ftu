@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.21)
 # metadata: FTU_VERSION_FULL = 1.0.0+abc1234 (+dirty when built with uncommitted changes).
 # Not a cache entry, so a version bump here reaches existing build folders too.
 if(NOT FTU_VERSION)
-  set(FTU_VERSION "1.0.2")
+  set(FTU_VERSION "1.0.3")
 endif()
 set(FTU_BUILD_NUMBER "1" CACHE STRING "Build number for bundle versions")
 project(open-ftu VERSION ${FTU_VERSION} LANGUAGES C)
