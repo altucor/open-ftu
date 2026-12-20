@@ -436,12 +436,15 @@ static void ArmSpdif(ftu_dev *d) {
 }
 
 // Reads the S/PDIF input state (every second, from the watch thread). The lock bit is valid on
-// either clock; the rate is the input's only while on S/PDIF.
+// either clock; the rate is the input's only while on S/PDIF. It only reads: selecting the clock
+// re-clocks the device, which glitches the hardware mixer (direct monitoring), so that happens
+// only when a signal appears while idle on S/PDIF, not on every poll.
 static void PollExtClock(void) {
     pthread_mutex_lock(&gUsbCtlLock);
     ftu_dev *d = gDev;
     ftu_ext_clock c = { 0, 0 };
-    int r = d ? ReadExtClockLocked(d, &c) : -1;
+    int r = d ? ftu_get_ext_clock(d, &c) : -1;
+    if (!r && c.locked && !atomic_load(&gExtLocked)) r = ReadExtClockLocked(d, &c);   // signal appeared
     pthread_mutex_unlock(&gUsbCtlLock);
     if (r) return;
     bool lockChanged = atomic_exchange(&gExtLocked, c.locked != 0) != (c.locked != 0);
