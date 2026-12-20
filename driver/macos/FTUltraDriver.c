@@ -341,6 +341,20 @@ static int StartStreamLocked(ftu_dev *d) {
     return r;
 }
 
+// On the S/PDIF clock the stream keeps running while no app uses the device (silent output,
+// capture unused): the interface passes S/PDIF in to its hardware mixer (inputs 7/8, direct
+// monitoring) only while audio streams over USB. The HAL still sees the device as idle.
+// Called with gLock held.
+static void UpdateIdleStreamLocked(ftu_dev *d) {
+    if (!d || gIOClients > 0) return;
+    if (gClock == FTU_CLOCK_SPDIF) {
+        if (!ftu_stream_running(d) && StartStreamLocked(d) == 0) LOG("FTUltra: S/PDIF clock, idle stream running");
+    } else if (ftu_stream_running(d)) {
+        ftu_stream_stop(d);
+        LOG("FTUltra: idle stream stopped");
+    }
+}
+
 static void ArmSpdif(ftu_dev *d);
 static void FollowExtClock(void);
 
@@ -354,7 +368,13 @@ static void DeviceArrived(ftu_dev *d) {
     atomic_store(&gDevicePresent, true);
     LOG("FTUltra: device opened");
     KickMixer(true);                                        // restore the saved mixer state
-    if (gClock == FTU_CLOCK_SPDIF) { ArmSpdif(d); FollowExtClock(); }
+    if (gClock == FTU_CLOCK_SPDIF) {
+        ArmSpdif(d);
+        pthread_mutex_lock(&gLock);
+        if (gDev == d) UpdateIdleStreamLocked(d);
+        pthread_mutex_unlock(&gLock);
+        FollowExtClock();
+    }
     NotifyDeviceList();
 }
 
@@ -649,7 +669,8 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
         gPendingUsbBufferMs = 0;
         LOG("FTUltra: USB buffer now %u ms", gUsbBufferMs);
     }
-    if (restart) StartStreamLocked(dev);
+    if (restart && gIOClients > 0) StartStreamLocked(dev);
+    UpdateIdleStreamLocked(dev);                              // the idle stream (S/PDIF clock) restarts here
     if (change) gTimeStampSeed++;
     pthread_mutex_unlock(&gLock);
     if (clockChanged) NotifyClock(true);
@@ -1210,7 +1231,10 @@ static OSStatus FTU_StopIO(AudioServerPlugInDriverRef drv, AudioObjectID id, UIn
     if (id != kObjectID_Device) return kAudioHardwareBadObjectError;
     pthread_mutex_lock(&gLock);
     ftu_dev *dev = gDev;
-    if (gIOClients > 0 && --gIOClients == 0 && dev) ftu_stream_stop(dev);
+    if (gIOClients > 0 && --gIOClients == 0 && dev) {
+        if (gClock == FTU_CLOCK_SPDIF) UpdateIdleStreamLocked(dev);   // keeps it running
+        else ftu_stream_stop(dev);
+    }
     pthread_mutex_unlock(&gLock);
     return 0;
 }
