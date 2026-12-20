@@ -674,7 +674,9 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
         }
         LOG("FTUltra: clock source now %{public}s", gClock == FTU_CLOCK_SPDIF ? "S/PDIF" : "internal");
     }
+    bool rateChanged = false;
     if (gPendingRate > 0) {
+        rateChanged = gPendingRate != gSampleRate;
         gSampleRate = gPendingRate;
         gPendingRate = 0;
         UpdateTicksPerFrame();
@@ -693,7 +695,9 @@ static OSStatus FTU_PerformDeviceConfigurationChange(AudioServerPlugInDriverRef 
     UpdateIdleStreamLocked(dev);                              // the idle stream (S/PDIF clock) restarts here
     if (change) gTimeStampSeed++;
     pthread_mutex_unlock(&gLock);
-    if (clockChanged) NotifyClock(true);
+    // A rate change the driver started itself (following the S/PDIF input) must be announced:
+    // the HAL otherwise keeps running its clients at the old rate and the output goes silent.
+    if (clockChanged || rateChanged) NotifyClock(true);
     return 0;
 }
 static OSStatus FTU_AbortDeviceConfigurationChange(AudioServerPlugInDriverRef d, AudioObjectID id, UInt64 a, void *i) {
