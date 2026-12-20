@@ -29,6 +29,7 @@ struct ftu_dev {
     libusb_device_handle *h;
     int verbose;
     int claimed[4];
+    int idle_capture_alt;          // capture alt setting while not streaming (the clock, see ftu_select_clock)
 
     // streaming
     ftu_stream_config cfg;
@@ -202,13 +203,10 @@ int ftu_ctl_get(ftu_dev *d, uint8_t req, uint8_t unit, uint8_t sel, uint8_t ch, 
 
 int ftu_select_clock(ftu_dev *d, int clock, uint32_t rate) {
     if (atomic_load(&d->running)) return LIBUSB_ERROR_BUSY;
-    if (clock != FTU_CLOCK_SPDIF) return ftu_set_rate(d, rate);
-    int r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, FTU_ALT_CAPTURE_SPDIF);
-    if (r < 0) return r;
-    struct timespec ts = { 0, 20 * 1000 * 1000 };
-    nanosleep(&ts, NULL);
-    r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, 0);
-    return r < 0 ? r : 0;
+    d->idle_capture_alt = clock == FTU_CLOCK_SPDIF ? FTU_ALT_CAPTURE_SPDIF : 0;
+    int r = libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, d->idle_capture_alt);
+    if (r < 0 || clock == FTU_CLOCK_SPDIF) return r < 0 ? r : 0;
+    return ftu_set_rate(d, rate);
 }
 
 int ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]) { return ctl(d, ftu_setup_mem_status(), buf); }
@@ -504,7 +502,7 @@ void ftu_stream_stop(ftu_dev *d) {
     free(d->in_x); free(d->out_x); free(d->in_buf); free(d->out_buf);
     d->in_x = d->out_x = NULL; d->in_buf = d->out_buf = NULL;
     libusb_set_interface_alt_setting(d->h, FTU_IFACE_PLAYBACK, 0);
-    libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, 0);
+    libusb_set_interface_alt_setting(d->h, FTU_IFACE_CAPTURE, d->idle_capture_alt);
 }
 
 void ftu_get_anchor(ftu_dev *d, uint64_t *frames, uint64_t *host) {

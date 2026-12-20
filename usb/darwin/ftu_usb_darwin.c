@@ -47,6 +47,7 @@ typedef struct xfer {
 struct ftu_dev {
     DevIf dev;
     IntfIf intf[3];                // interfaces 0..2
+    int idle_capture_alt;          // capture alt setting while not streaming (the clock, see ftu_select_clock)
     CFRunLoopSourceRef src[3];
     int verbose;
 
@@ -294,12 +295,11 @@ int ftu_ctl_get(ftu_dev *d, uint8_t req, uint8_t unit, uint8_t sel, uint8_t ch, 
 }
 int ftu_select_clock(ftu_dev *d, int clock, uint32_t rate) {
     if (atomic_load(&d->running)) return (int)kIOReturnBusy;
-    if (clock != FTU_CLOCK_SPDIF) return ftu_set_rate(d, rate);
     IntfIf i = d->intf[FTU_IFACE_CAPTURE];
-    IOReturn kr = (*i)->SetAlternateInterface(i, FTU_ALT_CAPTURE_SPDIF);
-    if (kr) return (int)kr;
-    usleep(20000);
-    return (int)(*i)->SetAlternateInterface(i, 0);
+    d->idle_capture_alt = clock == FTU_CLOCK_SPDIF ? FTU_ALT_CAPTURE_SPDIF : 0;
+    IOReturn kr = (*i)->SetAlternateInterface(i, (UInt8)d->idle_capture_alt);
+    if (kr || clock == FTU_CLOCK_SPDIF) return (int)kr;
+    return ftu_set_rate(d, rate);
 }
 
 int ftu_get_mem_status(ftu_dev *d, uint8_t buf[54]) { return ctl(d, ftu_setup_mem_status(), buf); }
@@ -598,7 +598,7 @@ void ftu_stream_stop(ftu_dev *d) {
         for (int i = 0; i < 200 && (atomic_load(&d->in_inflight) > 0 || atomic_load(&d->out_inflight) > 0); i++) usleep(5000);
     }
     (*d->intf[FTU_IFACE_PLAYBACK])->SetAlternateInterface(d->intf[FTU_IFACE_PLAYBACK], 0);
-    (*d->intf[FTU_IFACE_CAPTURE])->SetAlternateInterface(d->intf[FTU_IFACE_CAPTURE], 0);
+    (*d->intf[FTU_IFACE_CAPTURE])->SetAlternateInterface(d->intf[FTU_IFACE_CAPTURE], (UInt8)d->idle_capture_alt);
     d->in_pipe = d->out_pipe = 0;
 }
 
