@@ -113,6 +113,9 @@ static void ext_clock(void) {
     b[53] = 0x13;                                    // bit 12 set = no signal
     c = ftu_ext_clock_decode(b);
     CHECK(!c.locked); CHECK_EQ(c.rate, 96000);
+    b[53] = 0x21;                                    // bit 13 set = no signal (cable pulled while streaming)
+    c = ftu_ext_clock_decode(b);
+    CHECK(!c.locked); CHECK_EQ(c.rate, 48000);
     b[53] = 0x02; c = ftu_ext_clock_decode(b);
     CHECK(c.locked); CHECK_EQ(c.rate, 88200);
     b[53] = 0x00; c = ftu_ext_clock_decode(b);

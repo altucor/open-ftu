@@ -54,7 +54,8 @@ static inline ftu_setup ftu_setup_mem_status(void) {
 }
 
 // External (S/PDIF) clock state from the status block: the little-endian word at bytes 52..53.
-// Bit 12 clear = a valid S/PDIF signal is present; bits 8..9 = its rate (44.1 / 48 / 88.2 / 96 kHz).
+// Bits 12 and 13 clear = a valid S/PDIF signal is present (bit 13 is the one that sets when the
+// cable is pulled while streaming on the S/PDIF alt); bits 8..9 = the rate (44.1 / 48 / 88.2 / 96 kHz).
 typedef struct {
     int      locked;
     uint32_t rate;      // rate of the incoming signal; meaningful only when locked
@@ -62,7 +63,7 @@ typedef struct {
 static inline ftu_ext_clock ftu_ext_clock_decode(const uint8_t b[FTU_MEM_STATUS_LEN]) {
     static const uint32_t rates[4] = { 44100, 48000, 88200, 96000 };
     uint16_t w = (uint16_t)(b[52] | (b[53] << 8));
-    ftu_ext_clock c = { !(w & 0x1000), rates[(w >> 8) & 3] };
+    ftu_ext_clock c = { !(w & 0x3000), rates[(w >> 8) & 3] };
     return c;
 }
 
