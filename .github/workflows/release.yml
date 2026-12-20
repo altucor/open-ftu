@@ -3,7 +3,8 @@ name: Release
 # Release cycle:
 #   push to master  -> rolling pre-release "latest" (replaced on every push), version from
 #                      CMakeLists.txt plus the commit, e.g. 1.0.0+abc1234
-#   push tag vX.Y.Z -> stable release vX.Y.Z (a tag with a suffix such as v1.1.0-rc1 is a pre-release)
+#   push tag vX.Y.Z -> stable release vX.Y.Z (a tag with a suffix such as v1.1.0-rc1 is a pre-release);
+#                      make it an annotated tag: its message becomes the release's changelog
 # Each release has:
 #   open-ftu-<version>-<commit>.pkg   installer (driver, FTU Mixer, command-line tools)
 #   open-ftu-<version>-<commit>.dmg   disk image with the installer and an uninstaller
@@ -67,8 +68,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Changelog: the annotated tag's message, then GitHub's generated notes (compare link).
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/-----BEGIN/,$d' > notes.md
           gh release create "$GITHUB_REF_NAME" build/release-universal/dist/* \
-            --title "open-ftu ${{ steps.v.outputs.version }} (${{ steps.v.outputs.hash }})" --generate-notes \
+            --title "open-ftu ${{ steps.v.outputs.version }} (${{ steps.v.outputs.hash }})" \
+            --notes "$(cat notes.md)" --generate-notes \
             $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
       - name: Update the "latest" pre-release
         if: github.event_name == 'push' && github.ref_type == 'branch'
