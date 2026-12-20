@@ -115,8 +115,15 @@ static float DBToScalar(float db) {
     if (db >= 0.0f) return 1.0f;
     return 1.0f - db / kVolMinDB;
 }
+// Whether outs 1/2 follow the system volume at all ('fsvo', a switch in FTU Mixer). When off they
+// always play at full level, so a low or muted Mac volume can't silence a DAW; the volume and mute
+// keep their values for when it is turned back on. Saved; on by default.
+#define kVolEnabledKey CFSTR("system_volume_enabled")
+static atomic_bool gVolEnabled = true;
+
 // Linear gain for an output pair channel: scalar 0 or mute is silence.
 static float VolGain(int ch) {
+    if (!atomic_load(&gVolEnabled)) return 1.0f;
     if (atomic_load(&gVolMute[ch])) return 0.0f;
     float s = VolLoad(ch);
     return s <= 0.0f ? 0.0f : powf(10.0f, ScalarToDB(s) / 20.0f);
@@ -125,6 +132,12 @@ static float VolGain(int ch) {
 static void LoadVolume(void) {
     VolStore(0, 1.0f); VolStore(1, 1.0f);
     CFPropertyListRef v = NULL;
+    if (gHost && gHost->CopyFromStorage(gHost, kVolEnabledKey, &v) == 0 && v) {
+        int e = 1;
+        if (CFGetTypeID(v) == CFNumberGetTypeID() && CFNumberGetValue(v, kCFNumberIntType, &e)) atomic_store(&gVolEnabled, e != 0);
+        CFRelease(v);
+        v = NULL;
+    }
     if (!gHost || gHost->CopyFromStorage(gHost, kVolumeKey, &v) != 0 || !v) return;
     if (CFGetTypeID(v) == CFArrayGetTypeID() && CFArrayGetCount(v) == 4) {
         for (int ch = 0; ch < 2; ch++) {
@@ -705,6 +718,8 @@ static AudioStreamBasicDescription StreamFormat(Float64 rate) {
 #define kFTUPropertyMixer 'fmix'
 // Custom device property (read-only): 16 peak levels (linear 0..1) since the last read; reading resets.
 #define kFTUPropertyMeters 'fmtr'
+// Custom device property: 1 if outs 1/2 follow the system volume, 0 if they ignore it (CFNumber).
+#define kFTUPropertySysVolume 'fsvo'
 
 // 'fclk' (read/write): clock source as a CFNumber, 0 = internal, 1 = S/PDIF. The standard clock
 // source selector (object 9) does the same for Audio MIDI Setup.
@@ -725,7 +740,8 @@ static OSStatus FTU_IsPropertySettable(AudioServerPlugInDriverRef drv, AudioObje
     if (!FTU_HasProperty(drv, id, pid, a)) return kAudioHardwareUnknownPropertyError;
     *out = (id == kObjectID_PlugIn && a->mSelector == kFTUPropertyRelease) ||
            (id == kObjectID_Device && (a->mSelector == kAudioDevicePropertyNominalSampleRate ||
-                                       a->mSelector == kFTUPropertyUsbBufferMs || a->mSelector == kFTUPropertyMixer)) ||
+                                       a->mSelector == kFTUPropertyUsbBufferMs || a->mSelector == kFTUPropertyMixer ||
+                                       a->mSelector == kFTUPropertySysVolume)) ||
            (IsStream(id) && (a->mSelector == kAudioStreamPropertyVirtualFormat || a->mSelector == kAudioStreamPropertyPhysicalFormat)) ||
            (IsVolume(id) && (a->mSelector == kAudioLevelControlPropertyScalarValue || a->mSelector == kAudioLevelControlPropertyDecibelValue)) ||
            (IsMute(id) && a->mSelector == kAudioBooleanControlPropertyValue) ||
@@ -819,16 +835,17 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             return 0;
         }
         case kAudioObjectPropertyCustomPropertyInfoList: {
-            static const AudioServerPlugInCustomPropertyInfo info[5] = {
+            static const AudioServerPlugInCustomPropertyInfo info[6] = {
                 { kFTUPropertyUsbBufferMs, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMixer, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMeters, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyClock, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyClockStatus, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kFTUPropertySysVolume, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
             };
             *outSize = sizeof(info);
             if (out) {
-                UInt32 n = cap / sizeof(info[0]); if (n > 5) n = 5;
+                UInt32 n = cap / sizeof(info[0]); if (n > 6) n = 6;
                 memcpy(out, info, n * sizeof(info[0]));
                 *outSize = n * sizeof(info[0]);
             }
@@ -856,6 +873,15 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
                 pthread_mutex_lock(&gMixLock);
                 *(CFPropertyListRef *)out = ftu_mix_copy_plist(&gMix);   // caller releases
                 pthread_mutex_unlock(&gMixLock);
+            }
+            return 0;
+        }
+        case kFTUPropertySysVolume: {
+            *outSize = sizeof(CFPropertyListRef);
+            if (out) {
+                if (cap < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+                SInt32 v = atomic_load(&gVolEnabled) ? 1 : 0;
+                *(CFPropertyListRef *)out = CFNumberCreate(NULL, kCFNumberSInt32Type, &v);   // caller releases
             }
             return 0;
         }
@@ -1113,6 +1139,24 @@ static OSStatus FTU_SetPropertyData(AudioServerPlugInDriverRef drv, AudioObjectI
     if (id == kObjectID_Device && a->mSelector == kAudioDevicePropertyNominalSampleRate) {
         if (inSize < sizeof(Float64)) return kAudioHardwareBadPropertySizeError;
         return RequestRate(*(const Float64 *)data);
+    }
+    if (id == kObjectID_Device && a->mSelector == kFTUPropertySysVolume) {
+        if (inSize < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
+        CFPropertyListRef v = *(const CFPropertyListRef *)data;
+        SInt32 e = 0;
+        if (!v || CFGetTypeID(v) != CFNumberGetTypeID() || !CFNumberGetValue((CFNumberRef)v, kCFNumberSInt32Type, &e))
+            return kAudioHardwareIllegalOperationError;
+        if (atomic_exchange(&gVolEnabled, e != 0) != (e != 0)) {
+            LOG("FTUltra: system volume on outs 1/2 %{public}s", e ? "applies" : "ignored");
+            SInt32 save = e != 0;
+            CFNumberRef n = CFNumberCreate(NULL, kCFNumberSInt32Type, &save);
+            gHost->WriteToStorage(gHost, kVolEnabledKey, n); CFRelease(n);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                AudioObjectPropertyAddress ch = { kFTUPropertySysVolume, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+                gHost->PropertiesChanged(gHost, kObjectID_Device, 1, &ch);
+            });
+        }
+        return 0;
     }
     if (id == kObjectID_Device && a->mSelector == kFTUPropertyClock) {
         if (inSize < sizeof(CFPropertyListRef)) return kAudioHardwareBadPropertySizeError;
