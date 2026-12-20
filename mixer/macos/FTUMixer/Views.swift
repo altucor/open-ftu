@@ -313,7 +313,7 @@ struct LiveMeter: View {
     var body: some View { Meter(level: store.value(index), hold: store.hold[index], width: width) }
 }
 
-/// Max-peak readout; click to reset.
+/// Max-peak readout; refreshes after 10 s without a higher peak, click to reset.
 struct PeakReadout: View {
     @ObservedObject var store: MeterStore
     var indices: [Int]
@@ -326,7 +326,7 @@ struct PeakReadout: View {
             .lineLimit(1)
             .frame(width: 62, height: 12)          // fixed: a changing number must not re-run layout
             .onTapGesture { indices.forEach(store.resetPeak) }
-            .help("Highest peak since last reset. Click to reset.")
+            .help("Highest peak of the last 10 seconds (refreshes on its own). Click to reset.")
     }
 }
 

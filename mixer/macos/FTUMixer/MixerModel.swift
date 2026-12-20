@@ -47,10 +47,13 @@ final class MeterStore: ObservableObject {
     @Published var levels: [Double] = Array(repeating: 0, count: 16)   // linear peak, decaying
     @Published var out: [Double] = [0, 0]                              // estimated, current pair
     // Peak hold, indices 0..15 sources, 16/17 output L/R. `hold` is the line on the meter
-    // (held 1.5 s, then falls); `maxPeak` is the readout, kept until clicked.
+    // (held 1.5 s, then falls); `maxPeak` is the readout: it keeps the highest peak until clicked
+    // or until 10 s pass without a higher one, then starts over from the current level.
     @Published var hold: [Double] = Array(repeating: 0, count: 18)
     @Published var maxPeak: [Double] = Array(repeating: 0, count: 18)
     private var holdAt: [Date] = Array(repeating: .distantPast, count: 18)
+    private var maxPeakAt: [Date] = Array(repeating: .distantPast, count: 18)
+    static let peakReadoutSeconds = 10.0
 
     func value(_ i: Int) -> Double { i < 16 ? levels[i] : out[i - 16] }
 
@@ -61,7 +64,8 @@ final class MeterStore: ObservableObject {
             let v = value(i)
             if v >= h[i] { h[i] = v; holdAt[i] = now }
             else if now.timeIntervalSince(holdAt[i]) > 1.5 { h[i] = max(v, h[i] * 0.9) }
-            if v > mp[i] { mp[i] = v }
+            if v > mp[i] { mp[i] = v; maxPeakAt[i] = now }
+            else if now.timeIntervalSince(maxPeakAt[i]) > Self.peakReadoutSeconds { mp[i] = v; maxPeakAt[i] = now }
         }
         if h != hold { hold = h }
         if mp != maxPeak { maxPeak = mp }
