@@ -27,9 +27,64 @@ and click "Open Anyway". To remove everything, run **Uninstall open-ftu.command*
 
 ## Use
 
+After installing, the interface shows up as **Fast Track Ultra 8R** in Audio MIDI Setup, in
+System Settings > Sound and in every audio app, with 8 inputs and 8 outputs. Inputs and outputs
+7/8 are named, for example, "Input 7 / S/PDIF L" and "Output 8 / S/PDIF R". Pick it as the device in your DAW, or as the Mac's
+output, like any other interface.
+
+### FTU Mixer
+
+<p align="center"><img src="assets/ftu-mixer-demo.png" alt="FTU Mixer" width="100%"></p>
+
+FTU Mixer (in Applications) controls the interface's built-in mixer and effects, the same job as
+the original control panel. The mixer runs inside the interface, so whatever you set keeps
+working with FTU Mixer closed, and the driver restores it whenever the interface is plugged in.
+
+**Top bar**
+
+- **Clock**: *Internal* (the interface makes its own clock) or *S/PDIF* (it follows the digital
+  input). On S/PDIF, inputs 7/8 record the S/PDIF input instead of the analog jacks 7/8, the rate
+  follows the input, and the dot shows the lock: green when a signal is locked, red when there is
+  none (the interface then runs at 48 kHz). S/PDIF out always carries outputs 7/8.
+- **Rate**: 44.1, 48, 88.2 or 96 kHz. On the S/PDIF clock it shows the input's rate.
+- **Always-on meters**: the meters move only while audio streams. Turn this on to keep them
+  moving while the window is open and no other app uses the interface (FTU Mixer then plays
+  silence to it).
+- **USB buffer**: 4 to 12 ms. Lower means less latency. Raise it if you hear clicks or dropouts.
+
+**Mix for Out 1/2, 3/4, 5/6, 7/8.** Each output pair has its own stereo mix of every source. Pick
+the pair with these tabs. Typical use: Out 1/2 for the speakers and Out 3/4 for a headphone mix
+with more of your own voice.
+
+- **Hardware inputs, direct monitoring**: the 8 inputs, heard with no computer latency. Each
+  strip has pan, a fader, solo (**S**), mute (**M**) and an FX send. **Link** joins two neighbouring
+  strips into a stereo pair (pans hard left and right, fader, mute and solo move together).
+- **Software returns, DAW / system playback**: the 8 channels apps play to the interface. They
+  reach the outputs only through this mixer, so keep DAW 1/2 up in the Out 1/2 mix (the default
+  sends each DAW channel to the output with the same number at 0 dB).
+- **Master Out**: level, balance, stereo width, left/right mute and swap for the selected pair.
+- **Effects**: reverb and delay programs (Room 1 to 3, Hall 1 and 2, Plate, Delay, Echo) with
+  volume, duration and feedback. Each strip's FX knob sends to it, and **Return to Out** sets how
+  much of it each pair hears (outputs 1 to 4 only, the hardware has no return on 5 to 8).
+- **Mac volume on Out 1/2**: on, the Mac's volume keys, menu bar slider and mute act on outputs
+  1/2 when the interface is the Mac's main output. Off, outputs 1/2 always play at full level.
+  An orange icon warns when the Mac volume has them muted.
+- **Preset**: save, load, update and delete mixes, import or export them as files. Presets are
+  plain text in `~/Library/Application Support/open-ftu/Presets`, shared with `ftu-ctl`.
+  **Reset to defaults** goes back to DAW *n* on Out *n* with everything else muted.
+
+Tips: double-click a pan knob to centre it, double-click an FX knob to turn the send off, and
+click a peak readout to reset it (it also refreshes on its own after 10 seconds). Every control
+has a tooltip, and the **?** buttons explain the settings above.
+
+### Command line
+
+`ftu-ctl` does the same from a terminal, and works while apps are playing:
+
 ```sh
-ftu-ctl status                      # device, rate, USB buffer, latency
+ftu-ctl status                      # device, rate, clock, USB buffer, latency
 ftu-ctl rate 96000
+ftu-ctl clock spdif                 # follow the S/PDIF input (`clock internal` to go back)
 ftu-ctl usb-buffer 4                # lower latency (4..12 ms, default 5)
 ftu-ctl mix show                    # 8 x 16 mixer matrix in dB
 ftu-ctl mix set 1-2 in1 -6          # direct monitoring: input 1 to outputs 1 and 2 at -6 dB
@@ -42,6 +97,8 @@ ftu-ctl meters --watch
 Hardware self-test: wire every **Out N to In N** with line-level cables, turn the input gain
 knobs down and phantom power off, then run `ftu-loopback --rate all`. It records over USB
 into memory, so it needs no microphone permission.
+
+How the driver talks to the interface is described in [core/PROTOCOL.md](core/PROTOCOL.md).
 
 ## Build
 
@@ -69,7 +126,8 @@ Options: `-DFTU_USB_BACKEND=darwin|libusb`, `-DFTU_BUILD_MIXER=OFF`, `-DFTU_UNIV
 
 ```
 core/            platform-independent C: USB protocol constants and request encoding, sample format,
-                 the hardware mixer model (clamping, diffing into USB writes, text presets)
+                 the hardware mixer model (clamping, diffing into USB writes, text presets);
+                 PROTOCOL.md describes the USB protocol
 usb/             user-space USB engine (isochronous streaming with implicit feedback)
   include/ftu/     engine API, the same on every platform
   src/             backend-independent helpers
@@ -81,6 +139,7 @@ tools/           ftu-ctl (command layer + Core Audio backend), ftu-probe, ftu-lo
 tests/           unit tests (ctest), no hardware needed
 installer/macos/ pkg/dmg builder, install scripts, uninstaller
 assets/icons/    app/driver icon and README banner: SVG sources, renders, make-icons.sh
+assets/          also ftu-mixer-demo.png, the FTU Mixer screenshot in this README
 docs/            protocol analysis, driver design, hardware findings
 ```
 
