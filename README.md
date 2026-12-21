@@ -36,9 +36,9 @@ output, like any other interface.
 
 <p align="center"><img src="assets/ftu-mixer-demo.png" alt="FTU Mixer" width="100%"></p>
 
-FTU Mixer (in Applications) controls the interface's built-in mixer and effects, the same job as
-the original control panel. The mixer runs inside the interface, so whatever you set keeps
-working with FTU Mixer closed, and the driver restores it whenever the interface is plugged in.
+FTU Mixer replaces the original M-Audio control panel. Use it to set levels, routing and effects.
+The settings run inside the interface, so they stay active after you close the app, and the
+driver restores them when you reconnect the interface.
 
 **Top bar**
 
