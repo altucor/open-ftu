@@ -79,6 +79,7 @@ void ftu_playback_write(ftu_dev *d, uint64_t frame, uint32_t n, const float *src
 typedef struct {
     uint64_t in_packets, in_errors, in_empty;
     uint64_t out_packets, out_errors, out_fb_underruns, out_drained;
+    uint64_t out_held;              // OUT submissions held back because the queue was already at its depth
     uint32_t last_in_frames;
     uint32_t in_gap_max_us;      // longest time between IN completions (after the first second)
     uint32_t out_queue_min;      // fewest OUT transfers queued when a new one was submitted

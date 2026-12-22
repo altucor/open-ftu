@@ -416,6 +416,17 @@ static int submit_out(ftu_dev *d, xfer *x) {
     return (int)kr;
 }
 
+// One OUT transfer per IN transfer keeps the playback queue at its start depth (ahead + 1 +
+// out_prime ms), which the driver's output safety offset is sized for. After a stall the IN
+// completions arrive in a burst; submitting one OUT for each would stack them after the resync
+// point and leave the queue deeper for the rest of the stream, so the HAL's writes land behind
+// the send cursor and every few cycles a few frames are lost (crackle). Hold OUT back instead
+// while the queue is already that deep; the spare feedback sizes just wait in the queue.
+static int out_queue_full(ftu_dev *d) {
+    UInt64 depth_ms = d->ahead + 1 + d->cfg.out_prime * d->cfg.packets_per_xfer / 8;
+    return d->out_next > bus_frame(d) + depth_ms;
+}
+
 static void pump_out(ftu_dev *d) {
     uint32_t np = d->cfg.packets_per_xfer;
     if (d->n_out_free > 0 && d->fb_head - d->fb_tail >= np && d->st.in_packets > 8000) {
@@ -423,6 +434,7 @@ static void pump_out(ftu_dev *d) {
         if (q < d->st.out_queue_min) d->st.out_queue_min = q;
     }
     while (d->n_out_free > 0 && d->fb_head - d->fb_tail >= np) {
+        if (out_queue_full(d)) { d->st.out_held++; return; }
         xfer *x = d->out_free[--d->n_out_free];
         if (submit_out(d, x) != 0) { d->out_free[d->n_out_free++] = x; return; }
     }
