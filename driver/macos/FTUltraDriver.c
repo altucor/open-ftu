@@ -733,6 +733,8 @@ static AudioStreamBasicDescription StreamFormat(Float64 rate) {
 #define kFTUPropertyMeters 'fmtr'
 // Custom device property: 1 if outs 1/2 follow the system volume, 0 if they ignore it (CFNumber).
 #define kFTUPropertySysVolume 'fsvo'
+// Custom device property: firmware version as a CFString, e.g. "1.5.1" (read only).
+#define kFTUPropertyFirmware 'ffwv'
 
 // 'fclk' (read/write): clock source as a CFNumber, 0 = internal, 1 = S/PDIF. The standard clock
 // source selector (object 9) does the same for Audio MIDI Setup.
@@ -821,7 +823,8 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         case kAudioObjectPropertyOwner:     RET_SCALAR(AudioObjectID, kObjectID_PlugIn);
         case kAudioObjectPropertyName:      RET_STR("Fast Track Ultra 8R");
         case kAudioObjectPropertyManufacturer: RET_STR("M-Audio");
-        case kAudioObjectPropertyFirmwareVersion: {   // standard property: CFString, e.g. "1.5.1"
+        case kAudioObjectPropertyFirmwareVersion:     // standard property (the HAL does not pass it on)
+        case kFTUPropertyFirmware: {                  // CFString, e.g. "1.5.1"
             *outSize = sizeof(CFStringRef);
             if (out) {
                 if (cap < sizeof(CFStringRef)) return kAudioHardwareBadPropertySizeError;
@@ -856,17 +859,18 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
             return 0;
         }
         case kAudioObjectPropertyCustomPropertyInfoList: {
-            static const AudioServerPlugInCustomPropertyInfo info[6] = {
+            static const AudioServerPlugInCustomPropertyInfo info[7] = {
                 { kFTUPropertyUsbBufferMs, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMixer, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyMeters, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyClock, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertyClockStatus, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
                 { kFTUPropertySysVolume, kAudioServerPlugInCustomPropertyDataTypeCFPropertyList, kAudioServerPlugInCustomPropertyDataTypeNone },
+                { kFTUPropertyFirmware, kAudioServerPlugInCustomPropertyDataTypeCFString, kAudioServerPlugInCustomPropertyDataTypeNone },
             };
             *outSize = sizeof(info);
             if (out) {
-                UInt32 n = cap / sizeof(info[0]); if (n > 6) n = 6;
+                UInt32 n = cap / sizeof(info[0]); if (n > 7) n = 7;
                 memcpy(out, info, n * sizeof(info[0]));
                 *outSize = n * sizeof(info[0]);
             }

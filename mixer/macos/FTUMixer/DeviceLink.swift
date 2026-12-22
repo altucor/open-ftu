@@ -7,6 +7,7 @@ let kFTUDeviceUID = "FTUltra8R_UID" as CFString
 let kPropMixer: AudioObjectPropertySelector = 0x666D_6978      // 'fmix'
 let kPropUsbBuffer: AudioObjectPropertySelector = 0x6675_7362  // 'fusb'
 let kPropSysVolume: AudioObjectPropertySelector = 0x6673_766F  // 'fsvo' 1: outs 1/2 follow the Mac volume
+let kPropFirmware: AudioObjectPropertySelector = 0x6666_7776  // 'ffwv' firmware version string
 let kPropClock: AudioObjectPropertySelector = 0x6663_6C6B      // 'fclk' 0 internal, 1 S/PDIF
 let kPropClockStatus: AudioObjectPropertySelector = 0x6663_6C73 // 'fcls' { locked, rate }
 let kPropMeters: AudioObjectPropertySelector = 0x666D_7472     // 'fmtr'
@@ -71,7 +72,7 @@ enum DeviceLink {
 
     /// Firmware version the driver reads from the USB descriptor, e.g. "1.5.1" (nil if not reported).
     static func firmwareVersion(_ dev: AudioObjectID) -> String? {
-        var a = addr(kAudioObjectPropertyFirmwareVersion)
+        var a = addr(kPropFirmware)
         var s: Unmanaged<CFString>?
         var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &s) == noErr, let v = s?.takeRetainedValue() else { return nil }

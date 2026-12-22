@@ -68,7 +68,7 @@ int ftuctl_be_info(ftuctl_info *i, char *err, size_t n) {
         CFStringGetCString(name, i->name, sizeof i->name, kCFStringEncodingUTF8);
         CFRelease(name);
     }
-    a = A(kAudioObjectPropertyFirmwareVersion, kAudioObjectPropertyScopeGlobal);
+    a = A('ffwv', kAudioObjectPropertyScopeGlobal);          // the driver's firmware version
     CFStringRef fw = NULL;
     sz = sizeof(fw);
     if (AudioObjectGetPropertyData(gDev, &a, 0, NULL, &sz, &fw) == 0 && fw) {

@@ -259,6 +259,7 @@ On the device object:
 | `'fclk'` | read/write | Clock source: 0 = internal, 1 = S/PDIF |
 | `'fcls'` | read | S/PDIF input state: `{ locked = bool, rate = Hz }` |
 | `'fsvo'` | read/write | 1 = outputs 1/2 follow the Mac volume, 0 = they ignore it |
+| `'ffwv'` | read | Firmware version string, such as "1.5.1" |
 
 On the plug-in object:
 
@@ -266,8 +267,8 @@ On the plug-in object:
 |---|---|---|
 | `'frel'` | write | Seconds for which the driver lets go of the USB device (0 = take it back now, at most 3600). Test tools use it to talk to the device directly |
 
-The device reports the firmware version in the standard `kAudioObjectPropertyFirmwareVersion`
-property, as a string such as "1.5.1". It also has the standard Core Audio clock source control (Internal / S/PDIF), so Audio MIDI
+The driver also answers the standard `kAudioObjectPropertyFirmwareVersion`, but the HAL does not
+pass that property on to clients, so apps read `'ffwv'`. The device also has the standard Core Audio clock source control (Internal / S/PDIF), so Audio MIDI
 Setup and DAWs can switch the clock too, and volume and mute controls on output elements 1 and 2
 for the Mac volume.
 
