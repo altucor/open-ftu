@@ -2,7 +2,9 @@
 // Pure functions that build setup packets and payloads, so every USB backend (IOKit, libusb,
 // and later WinUSB) sends exactly the same bytes, and the encoding is unit tested.
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include "ftu/protocol.h"
 
 #ifdef __cplusplus
@@ -65,6 +67,12 @@ static inline ftu_ext_clock ftu_ext_clock_decode(const uint8_t b[FTU_MEM_STATUS_
     uint16_t w = (uint16_t)(b[52] | (b[53] << 8));
     ftu_ext_clock c = { !(w & 0x3000), rates[(w >> 8) & 3] };
     return c;
+}
+
+// Firmware version from the USB device descriptor's bcdDevice, as the original drivers show it:
+// 0x0151 -> "1.5.1" (major in the high byte, then one digit per nibble of the low byte).
+static inline void ftu_firmware_string(uint16_t bcd, char *buf, size_t n) {
+    snprintf(buf, n, "%u.%u.%u", (unsigned)(bcd >> 12) * 10 + ((bcd >> 8) & 15), (unsigned)(bcd >> 4) & 15, (unsigned)bcd & 15);
 }
 
 static inline void ftu_rate_encode(uint32_t rate, uint8_t b[3]) {

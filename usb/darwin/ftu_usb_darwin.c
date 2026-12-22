@@ -240,6 +240,12 @@ void ftu_close(ftu_dev *d) {
     free(d);
 }
 
+uint16_t ftu_firmware_bcd(ftu_dev *d) {
+    UInt16 rel = 0;
+    (*d->dev)->GetDeviceReleaseNumber(d->dev, &rel);
+    return rel;
+}
+
 int ftu_dump_descriptors(ftu_dev *d, FILE *f) {
     UInt16 vid = 0, pid = 0, rel = 0; UInt8 speed = 0;
     (*d->dev)->GetDeviceVendor(d->dev, &vid);

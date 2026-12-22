@@ -29,6 +29,7 @@ typedef struct {
 int  ftu_open(ftu_dev **out, int verbose);          // 0 on success, nonzero backend error otherwise (see ftu_strerror)
 void ftu_close(ftu_dev *d);
 int  ftu_dump_descriptors(ftu_dev *d, FILE *f);
+uint16_t ftu_firmware_bcd(ftu_dev *d);             // bcdDevice from the device descriptor (0x0151 = firmware 1.5.1)
 const char *ftu_strerror(int err);
 
 // --- sample rate ------------------------------------------------------------

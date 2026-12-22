@@ -62,6 +62,7 @@ static UInt32 gRefCount = 0;
 // freed after a grace period, so an IO cycle already running never touches freed memory.
 static ftu_dev *_Atomic gDev;
 static atomic_bool gDevicePresent;
+static char gFirmware[16];                 // "1.5.1", from bcdDevice when the device is opened
 static Float64 gSampleRate = 48000.0;
 static Float64 gPendingRate = 0.0;
 static UInt32 gIOClients = 0;
@@ -383,10 +384,11 @@ static void DeviceArrived(ftu_dev *d) {
     pthread_mutex_lock(&gLock);
     gDev = d;
     gIOClients = 0;
+    ftu_firmware_string(ftu_firmware_bcd(d), gFirmware, sizeof gFirmware);
     gTimeStampSeed++;
     pthread_mutex_unlock(&gLock);
     atomic_store(&gDevicePresent, true);
-    LOG("FTUltra: device opened");
+    LOG("FTUltra: device opened, firmware %{public}s", gFirmware);
     KickMixer(true);                                        // restore the saved mixer state
     if (gClock == FTU_CLOCK_SPDIF) {
         ArmSpdif(d);
@@ -819,6 +821,14 @@ static OSStatus Prop(AudioObjectID id, const AudioObjectPropertyAddress *a, UInt
         case kAudioObjectPropertyOwner:     RET_SCALAR(AudioObjectID, kObjectID_PlugIn);
         case kAudioObjectPropertyName:      RET_STR("Fast Track Ultra 8R");
         case kAudioObjectPropertyManufacturer: RET_STR("M-Audio");
+        case kAudioObjectPropertyFirmwareVersion: {   // standard property: CFString, e.g. "1.5.1"
+            *outSize = sizeof(CFStringRef);
+            if (out) {
+                if (cap < sizeof(CFStringRef)) return kAudioHardwareBadPropertySizeError;
+                *(CFStringRef *)out = CFStringCreateWithCString(NULL, gFirmware, kCFStringEncodingUTF8);   // caller releases
+            }
+            return 0;
+        }
         case kAudioDevicePropertyDeviceUID: RET_STR(kDeviceUID);
         case kAudioDevicePropertyModelUID:  RET_STR(kModelUID);
         case kAudioDevicePropertyTransportType: RET_SCALAR(UInt32, kAudioDeviceTransportTypeUSB);

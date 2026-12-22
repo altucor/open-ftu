@@ -128,6 +128,11 @@ void ftu_close(ftu_dev *d) {
 // ---------------------------------------------------------------------------
 // descriptors
 
+uint16_t ftu_firmware_bcd(ftu_dev *d) {
+    struct libusb_device_descriptor dd;
+    return libusb_get_device_descriptor(libusb_get_device(d->h), &dd) < 0 ? 0 : dd.bcdDevice;
+}
+
 int ftu_dump_descriptors(ftu_dev *d, FILE *f) {
     libusb_device *dev = libusb_get_device(d->h);
     struct libusb_device_descriptor dd;

@@ -48,6 +48,8 @@ Notes:
 * The mixer units 5, 6 and 7 used below do not appear in the descriptors, but they answer
   requests. **[hw]**
 * Interface 3 is left to macOS. open-ftu does not touch MIDI.
+* The firmware version is the device descriptor's bcdDevice, read the way the original drivers
+  show it: `0x0151` is firmware 1.5.1 (`ftu_firmware_string()`). **[hw] [win]**
 * Interface 4 is only used to update the firmware. The device boots from its own flash, so a
   driver never uploads firmware. open-ftu does not use this interface. **[mac] [linux]**
 
@@ -264,7 +266,8 @@ On the plug-in object:
 |---|---|---|
 | `'frel'` | write | Seconds for which the driver lets go of the USB device (0 = take it back now, at most 3600). Test tools use it to talk to the device directly |
 
-The device also has the standard Core Audio clock source control (Internal / S/PDIF), so Audio MIDI
+The device reports the firmware version in the standard `kAudioObjectPropertyFirmwareVersion`
+property, as a string such as "1.5.1". It also has the standard Core Audio clock source control (Internal / S/PDIF), so Audio MIDI
 Setup and DAWs can switch the clock too, and volume and mute controls on output elements 1 and 2
 for the Mac volume.
 

@@ -103,6 +103,12 @@ static void packet_sizes(void) {
     CHECK_EQ(ftu_nominal_packet_frames(&acc, 1000, 8000), 1);   // would be 0: never an empty packet
 }
 
+static void firmware_string(void) {
+    char b[16];
+    ftu_firmware_string(0x0151, b, sizeof b); CHECK(!strcmp(b, "1.5.1"));
+    ftu_firmware_string(0x1203, b, sizeof b); CHECK(!strcmp(b, "12.0.3"));
+}
+
 static void ext_clock(void) {
     uint8_t b[FTU_MEM_STATUS_LEN] = {0};
     CHECK_EQ(ftu_capture_alt(FTU_CLOCK_INTERNAL), 1);
@@ -126,6 +132,7 @@ static void ext_clock(void) {
 
 int main(void) {
     RUN(db_conversion);
+    RUN(firmware_string);
     RUN(rates);
     RUN(setup_packets);
     RUN(ext_clock);
