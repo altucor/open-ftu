@@ -326,7 +326,7 @@ struct PeakReadout: View {
             .lineLimit(1)
             .frame(width: 62, height: 12)          // fixed: a changing number must not re-run layout
             .onTapGesture { indices.forEach(store.resetPeak) }
-            .help("Highest peak of the last 10 seconds (refreshes on its own). Click to reset.")
+            .help("Highest peak of the last 10 seconds in dBFS (0 dBFS = clipping). Refreshes on its own; click to reset.")
     }
 }
 
@@ -391,8 +391,9 @@ struct StripView: View, Equatable {
                 Fader(db: s.db, tint: tint, dimmed: silenced) { model.setLevel($0, source: source) }
             }
             PeakReadout(store: model.meterStore, indices: [source])
-            Text(dbText(s.db)).font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundStyle(silenced ? Theme.text2 : .white)
+            Text(dbText(s.db) + " dB").font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(silenced ? Theme.text2 : .white).lineLimit(1).fixedSize()
+                .help("Fader gain in dB (0 dB = unchanged)")
             HStack(spacing: 4) {
                 SmallToggle(label: "S", on: s.solo, tint: .yellow) { model.toggleSolo(source) }.help("Solo in this mix")
                 SmallToggle(label: "M", on: s.mute, tint: Theme.mute) { model.toggleMute(source) }.help("Mute in this mix")
@@ -402,7 +403,7 @@ struct StripView: View, Equatable {
                 model.setFxSend(faderDB(v), source: source)
             }
             .help("FX send. Double-click for off.")
-            Text("FX \(dbText(fxSend))").font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.text2)
+            Text("FX \(dbText(fxSend)) dB").font(.system(size: 9, design: .monospaced)).foregroundStyle(Theme.text2)
                 .lineLimit(1).fixedSize()
         }
         .padding(.vertical, 10)
@@ -448,6 +449,16 @@ struct StripPair: View {
     }
 }
 
+/// Which unit each number is in: meters and peaks are dBFS (0 = digital full scale, the clipping
+/// point), faders, sends and returns are dB of gain (0 = the signal passes unchanged).
+struct UnitsLegend: View {
+    var body: some View {
+        Text("meters dBFS · faders dB").font(.system(size: 9, weight: .medium)).foregroundStyle(Theme.text2)
+            .help("Meters and peak readouts are in dBFS: 0 dBFS is digital full scale, where the signal clips. "
+                  + "Faders, FX sends and returns are in dB of gain: 0 dB passes the signal unchanged, −6 dB halves it.")
+    }
+}
+
 struct StripRow: View {
     @ObservedObject var model: MixerModel
     let title: String
@@ -460,6 +471,7 @@ struct StripRow: View {
                     RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 3, height: 12)
                     Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).kerning(0.8).foregroundStyle(Theme.text2)
                     Spacer()
+                    UnitsLegend()
                     if sources.lowerBound < 8 { groupButtons(0..<8) }
                     if sources.upperBound > 8 { groupButtons(8..<16) }
                 }
@@ -527,11 +539,12 @@ struct MasterPanel: View {
                             LiveMeter(store: model.meterStore, index: 17, width: 6)
                             Fader(db: m.db, tint: .white) { v in model.setMaster { $0.db = v } }
                         }
-                        Text(dbText(m.db)).font(.system(size: 11, weight: .medium, design: .monospaced))
+                        Text(dbText(m.db) + " dB").font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .help("Master gain in dB (0 dB = unchanged)")
                         PeakReadout(store: model.meterStore, indices: [16, 17])
                     }
                 }
-                Text("Output meter is estimated from the source levels.")
+                Text("Meters in dBFS. The output meter is estimated from the source levels.")
                     .font(.system(size: 9)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
             }
             .frame(width: 196)
