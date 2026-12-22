@@ -82,7 +82,7 @@ has a tooltip, and the **?** buttons explain the settings above.
 `ftu-ctl` does the same from a terminal, and works while apps are playing:
 
 ```sh
-ftu-ctl status                      # device, rate, clock, USB buffer, latency
+ftu-ctl status                      # device, firmware, rate, clock, USB buffer, latency
 ftu-ctl rate 96000
 ftu-ctl clock spdif                 # follow the S/PDIF input (`clock internal` to go back)
 ftu-ctl usb-buffer 4                # lower latency (4..12 ms, default 5)
@@ -94,9 +94,40 @@ ftu-ctl mix save my-setup.txt       # text preset; `mix load` applies one (parti
 ftu-ctl meters --watch
 ```
 
-Hardware self-test: wire every **Out N to In N** with line-level cables, turn the input gain
-knobs down and phantom power off, then run `ftu-loopback --rate all`. It records over USB
-into memory, so it needs no microphone permission.
+`ftu-loopback` is a hardware self-test. Wire **Out N to In N** with line-level cables, turn
+the input gain knobs down and phantom power off. While it runs, the driver lends it the
+interface, and direct monitoring and FX are muted. Your mixer comes back when it exits, also on
+Ctrl-C. It records over USB into memory, so it needs no microphone permission.
+
+```sh
+ftu-loopback                        # full test at 48 kHz: latency, levels, channel mapping, dropouts
+ftu-loopback --rate all             # the same at 44.1, 48, 88.2 and 96 kHz
+ftu-loopback --channels 3,4         # only Out 3/4 -> In 3/4 are cabled
+ftu-loopback --level --channels 3,4 # tone on one output at a time, its level on every input
+ftu-loopback --level --db -20 --freq 1000
+ftu-loopback --mode driver          # test through Core Audio instead (asks for microphone access)
+ftu-loopback --seconds 60 --wav test.wav   # longer dropout test, save 4 s of the recording
+```
+
+It exits with 0 when every check passes, 1 when one fails, and 2 on a usage or setup error.
+`ftu-loopback --help` lists every option.
+
+`ftu-probe` talks to the interface over USB without any driver. It is for protocol work and
+for checking the hardware when the driver is not installed. With the driver installed, the
+driver owns the interface, so use `ftu-loopback` instead.
+
+```sh
+ftu-probe info                      # descriptors, current rates, mixer snapshot
+ftu-probe status                    # status block, with the S/PDIF lock state
+ftu-probe rate 96000
+ftu-probe mixer-default             # DAW N -> Out N at 0 dB, everything else muted
+ftu-probe matrix 1 1 -6             # one mixer point: out 1..8, in 1..8 analog or 9..16 DAW, dB or mute
+ftu-probe fx 3 80                   # FX program 0..7 and volume 0..127
+ftu-probe capture 10 in.wav 48000   # record all 8 inputs to a 24-bit WAV
+ftu-probe sine 5 48000 3 440        # -12 dBFS sine on output 3 (0 = all outputs)
+ftu-probe duplex 10                 # sine on every output while recording, with USB packet stats
+FTU_CLOCK=spdif ftu-probe duplex 10 # the same on the S/PDIF clock
+```
 
 How the driver talks to the interface is described in [core/PROTOCOL.md](core/PROTOCOL.md).
 
