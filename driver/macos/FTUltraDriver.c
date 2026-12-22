@@ -277,6 +277,10 @@ static UInt32 InputChunkFrames(void) {
     return (UInt32)(gSampleRate * (c.packets_per_xfer / 8000.0 + jitterMs / 1000.0));
 }
 static atomic_uint gInUnderruns;
+// Output frames the HAL wrote after the USB side had already sent them (too late to play), and
+// the smallest lead of a write over the USB send cursor since the last log line (frames).
+static atomic_uint gOutLateFrames;
+static _Atomic int gOutMinLead = INT32_MAX;
 
 // Level meters: per-channel peak (linear float bits) since the mixer app last read them.
 // 0..7 = analog inputs (capture), 8..15 = DAW channels (the HAL's output mix).
@@ -538,6 +542,8 @@ static void *WatchThread(void *arg) {
             int run = d && ftu_stream_running(d);
             if (run) ftu_get_stats(d, &st);
             pthread_mutex_unlock(&gUsbCtlLock);
+            if (run && st.out_held != last.out_held)
+                LOG("FTUltra: playback queue held at its depth %llu times (after a USB stall)", (unsigned long long)st.out_held);
             if (run && (st.in_errors != last.in_errors || st.out_errors != last.out_errors ||
                         st.in_late != last.in_late || st.out_late != last.out_late || st.in_empty > last.in_empty + 1))
                 LOG("FTUltra: usb in err %llu (last 0x%x, %llu frames) empty %llu late %llu | out err %llu (last 0x%x) late %llu | in gap max %u us | gap frames in %llu out %llu",
@@ -550,6 +556,19 @@ static void *WatchThread(void *arg) {
         static unsigned lastUnder;
         unsigned u = atomic_load(&gInUnderruns);
         if (u != lastUnder) { LOG("FTUltra: input underruns %u (+%u)", u, u - lastUnder); lastUnder = u; }
+        static unsigned lastLate, tick;
+        static int windowLead = INT32_MAX;
+        unsigned lf = atomic_load(&gOutLateFrames);
+        int minLead = atomic_exchange(&gOutMinLead, INT32_MAX);
+        if (minLead < windowLead) windowLead = minLead;
+        if (lf != lastLate) {
+            LOG("FTUltra: output written too late: %u frames (+%u), smallest lead %d frames", lf, lf - lastLate, minLead);
+            lastLate = lf;
+        }
+        if (++tick % 30 == 0) {             // margin report while playing, every 30 s
+            if (windowLead != INT32_MAX) LOG("FTUltra: output lead over the send cursor: at least %d frames", windowLead);
+            windowLead = INT32_MAX;
+        }
         sleep(1);
     }
     return NULL;
@@ -1380,8 +1399,20 @@ static OSStatus FTU_DoIOOperation(AudioServerPlugInDriverRef drv, AudioObjectID 
         uint64_t have = ftu_capture_frames(d);
         UInt32 n = frames < 1024 ? frames : 1024;
         if (have >= n) { ftu_capture_read(d, have - n, n, meterBuf); PeakUpdate(0, meterBuf, n); }
-        // Frames the OUT path already sent are dropped; HAL output safety offset should prevent this.
-        if (t + frames > ftu_playback_cursor(d)) ftu_playback_write(d, t, frames, main);
+        // Frames the OUT path already sent are dropped: writing them would put them in ring slots
+        // that are only played a whole ring later, as noise. The HAL output safety offset should
+        // prevent this; the count and the smallest lead go to the log.
+        uint64_t cur = ftu_playback_cursor(d);
+        int64_t lead = (int64_t)t - (int64_t)cur;
+        int l32 = lead < INT32_MIN ? INT32_MIN : lead > INT32_MAX ? INT32_MAX : (int)lead;
+        int m = atomic_load(&gOutMinLead);
+        while (l32 < m && !atomic_compare_exchange_weak(&gOutMinLead, &m, l32)) {}
+        if (t >= cur) ftu_playback_write(d, t, frames, main);
+        else if (t + frames > cur) {
+            UInt32 skip = (UInt32)(cur - t);
+            atomic_fetch_add(&gOutLateFrames, skip);
+            ftu_playback_write(d, cur, frames - skip, (const float *)main + (size_t)skip * FTU_CHANNELS);
+        } else atomic_fetch_add(&gOutLateFrames, frames);
     }
     return 0;
 }
