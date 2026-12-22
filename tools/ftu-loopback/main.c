@@ -33,6 +33,17 @@ static const char kUsage[] =
     "  --resid-db <db>        glitch threshold for the sine residual (default -40)\n"
     "  -v                     verbose\n"
     "\n"
+    "Level test (--level): plays a tone on one output at a time (the outputs in --channels) and reports\n"
+    "the level that arrives on every input, so it also shows how the cables are wired:\n"
+    "  --level                run the level test instead of the full test\n"
+    "  --freq <hz>            tone frequency (default 440)\n"
+    "  --db <dbfs>            tone level at the output, dBFS peak (default -12, at most 0)\n"
+    "  --seconds <n>          tone length per output (default 2 with --level)\n"
+    "  e.g. ftu-loopback --level --channels 3,4\n"
+    "\n"
+    "Direct monitoring and FX are muted while the tool has the interface; the driver puts your mixer back\n"
+    "when the tool exits (also on Ctrl-C).\n"
+    "\n"
     "Exit code: 0 all checks passed, 1 a check failed, 2 usage or setup error.\n";
 
 typedef struct {
@@ -290,6 +301,93 @@ out:
     return v.fails ? 1 : 0;
 }
 
+// --- level test --------------------------------------------------------------
+// Output k (in order of the mask) plays the tone during [k * seg, (k + 1) * seg) of the timeline.
+typedef struct { int outs[LB_CH], n; uint64_t seg; double amp, w; } level_plan;
+static level_plan L;
+
+static void level_render_cb(void *ctx, uint64_t f, uint32_t n, float *out) {
+    state *s = ctx;
+    uint64_t t0 = atomic_load(&s->t0);
+    if (t0 == NO_FRAME) { atomic_store(&s->t0, f); t0 = f; }
+    memset(out, 0, sizeof(float) * LB_CH * n);
+    if (gStop) return;
+    for (uint32_t i = 0; i < n; i++) {
+        if (f + i < t0) continue;
+        uint64_t t = f + i - t0, k = t / L.seg;
+        if (k >= (uint64_t)L.n) continue;
+        uint64_t u = t - k * L.seg;
+        double fade = u < 480 ? u / 480.0 : (L.seg - u < 480 ? (L.seg - u) / 480.0 : 1.0);   // no clicks at the edges
+        out[(size_t)i * LB_CH + L.outs[k]] = (float)(L.amp * fade * sin(L.w * (double)u));
+    }
+}
+
+static int run_level(const char *mode, uint32_t rate, double secs, uint32_t mask, double freq, double db, int verbose) {
+    char err[256];
+    lb_io *io;
+    L.n = 0;
+    for (int c = 0; c < LB_CH; c++) if (mask & (1u << c)) L.outs[L.n++] = c;
+    L.seg = (uint64_t)(secs * rate);
+    if ((uint64_t)L.n * L.seg + rate > RING_FRAMES) { fprintf(stderr, "ftu-loopback: too long, use fewer channels or --seconds\n"); return 2; }
+    L.amp = pow(10.0, db / 20.0);
+    L.w = 2.0 * M_PI * freq / rate;
+    if (lb_io_open(&io, mode, verbose, err, sizeof err)) { fprintf(stderr, "ftu-loopback: %s\n", err); return 2; }
+    atomic_store(&S.t0, NO_FRAME);
+    atomic_store(&S.rec_end, NO_FRAME);
+    S.rec_begin = S.rec_next = NO_FRAME;
+    atomic_store(&S.gaps, 0);
+    memset(S.ring, 0, sizeof(float) * RING_FRAMES * LB_CH);
+
+    printf("== level test: %.0f Hz at %.1f dBFS, %.1f s per output, %u Hz, mode %s\n", freq, db, secs, rate, mode);
+    if (lb_io_start(io, rate, level_render_cb, capture_cb, &S, err, sizeof err)) {
+        fprintf(stderr, "ftu-loopback: %s\n", err);
+        lb_io_stop(io); lb_io_close(io);
+        return 2;
+    }
+    if (wait_for(0, 5)) { fprintf(stderr, "ftu-loopback: no audio from the interface\n"); lb_io_stop(io); lb_io_close(io); return 2; }
+    uint64_t t0 = atomic_load(&S.t0);
+    // Measure the middle of each segment: skip the first 0.3 s (round trip and fade) and the last 0.1 s.
+    size_t skip = (size_t)(0.3 * rate), tail = (size_t)(0.1 * rate);
+    size_t len = L.seg > skip + tail + rate / 10 ? (size_t)L.seg - skip - tail : 0;
+    if (!len) { fprintf(stderr, "ftu-loopback: --seconds is too short\n"); lb_io_stop(io); lb_io_close(io); return 2; }
+    float *buf = malloc(sizeof(float) * len);
+    printf("  tone level and peak (dBFS) on each input while one output plays; '.' = below -90 dBFS\n");
+    printf("          ");
+    for (int c = 0; c < LB_CH; c++) printf("     in%d    ", c + 1);
+    printf("\n");
+    verdict v = {0};
+    double best_db[LB_CH]; int best_in[LB_CH];
+    for (int k = 0; k < L.n && !gStop; k++) {
+        if (wait_for(t0 + (uint64_t)(k + 1) * L.seg + tail, secs + 5)) break;
+        printf("  out%d -> ", L.outs[k] + 1);
+        best_in[k] = -1; best_db[k] = -240;
+        for (int c = 0; c < LB_CH; c++) {
+            read_in(c, (int64_t)(t0 + (uint64_t)k * L.seg + skip), len, buf);
+            double a = lb_tone_amp(buf, len, 1, freq, rate), pk = 0;
+            for (size_t i = 0; i < len; i++) if (fabs(buf[i]) > pk) pk = fabs(buf[i]);
+            double ad = lb_db(a);
+            if (ad > best_db[k]) { best_db[k] = ad; best_in[k] = c; }
+            if (ad < -90) printf("      .     ");
+            else printf(" %5.1f/%5.1f", ad, lb_db(pk));
+        }
+        printf("\n");
+    }
+    lb_io_stop(io);
+    lb_io_print_stats(io, stdout);
+    lb_io_close(io);
+    free(buf);
+    if (gStop) { printf("  stopped\n"); return 2; }
+    for (int k = 0; k < L.n; k++) {
+        int o = L.outs[k];
+        if (best_in[k] < 0 || best_db[k] < -90) { check(&v, 0, "out%d: no tone on any input (cable? output muted?)", o + 1); continue; }
+        printf("  out%d -> in%d: %.2f dBFS, gain %+.2f dB (output to input)%s\n", o + 1, best_in[k] + 1, best_db[k], best_db[k] - db,
+               best_in[k] == o ? "" : "  <- wired to a different input");
+        check(&v, best_db[k] < -0.1, "out%d -> in%d: no clipping", o + 1, best_in[k] + 1);
+    }
+    if (S.gaps) check(&v, 0, "input stream had %u gap(s)", (unsigned)S.gaps);
+    return v.fails ? 1 : 0;
+}
+
 static int parse_mask(const char *s, uint32_t *m) {
     *m = 0;
     while (*s) {
@@ -307,20 +405,23 @@ static int parse_mask(const char *s, uint32_t *m) {
 
 int main(int argc, char **argv) {
     const char *mode = "usb", *wav = NULL, *rate_s = "48000";
-    double secs = 20, resid = -40;
+    double secs = -1, resid = -40, freq = 440, level_db = -12;
     uint32_t mask = 0xff;
-    int verbose = 0;
+    int verbose = 0, level = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i], *val = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(a, "-h") || !strcmp(a, "--help")) { fputs(kUsage, stdout); return 0; }
         else if (!strcmp(a, "--version")) { printf("ftu-loopback %s\n", FTU_VERSION); return 0; }
         else if (!strcmp(a, "-v")) verbose = 1;
+        else if (!strcmp(a, "--level")) level = 1;
         else if (!val) { fprintf(stderr, "ftu-loopback: %s needs a value\n", a); return 2; }
         else if (!strcmp(a, "--mode")) { mode = val; i++; }
         else if (!strcmp(a, "--rate")) { rate_s = val; i++; }
         else if (!strcmp(a, "--seconds")) { secs = atof(val); i++; }
         else if (!strcmp(a, "--wav")) { wav = val; i++; }
         else if (!strcmp(a, "--resid-db")) { resid = atof(val); i++; }
+        else if (!strcmp(a, "--freq")) { freq = atof(val); i++; }
+        else if (!strcmp(a, "--db")) { level_db = atof(val); i++; }
         else if (!strcmp(a, "--channels")) { if (parse_mask(val, &mask)) { fprintf(stderr, "ftu-loopback: bad channel list '%s'\n", val); return 2; } i++; }
         else { fprintf(stderr, "ftu-loopback: unknown option %s\n%s", a, kUsage); return 2; }
     }
@@ -334,6 +435,18 @@ int main(int argc, char **argv) {
     S.ring = calloc((size_t)RING_FRAMES * LB_CH, sizeof(float));
     if (!S.ring) return 2;
     signal(SIGINT, on_sigint);
+    signal(SIGTERM, on_sigint);
+    if (level) {
+        if (secs < 0) secs = 2;
+        if (!(freq >= 20 && freq <= 20000) || !(level_db <= 0 && level_db >= -90) || !(secs >= 0.5 && secs <= 10)) {
+            fprintf(stderr, "ftu-loopback: --freq 20..20000, --db -90..0, --seconds 0.5..10 for the level test\n");
+            return 2;
+        }
+        int r = run_level(mode, rates[0], secs, mask, freq, level_db, verbose);
+        printf("%s\n", r == 0 ? "LEVEL TEST DONE" : r == 1 ? "SOME CHECKS FAILED" : "TEST COULD NOT RUN");
+        return r;
+    }
+    if (secs < 0) secs = 20;
     int worst = 0;
     for (int i = 0; i < nr && !gStop; i++) {
         int r = run_rate(mode, rates[i], secs, mask, wav, resid, verbose);
