@@ -68,6 +68,13 @@ int ftuctl_be_info(ftuctl_info *i, char *err, size_t n) {
         CFStringGetCString(name, i->name, sizeof i->name, kCFStringEncodingUTF8);
         CFRelease(name);
     }
+    a = A(kAudioObjectPropertyFirmwareVersion, kAudioObjectPropertyScopeGlobal);
+    CFStringRef fw = NULL;
+    sz = sizeof(fw);
+    if (AudioObjectGetPropertyData(gDev, &a, 0, NULL, &sz, &fw) == 0 && fw) {
+        CFStringGetCString(fw, i->firmware, sizeof i->firmware, kCFStringEncodingUTF8);
+        CFRelease(fw);
+    }
     a = A(kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal);
     Float64 r = 0; sz = sizeof(r);
     if (AudioObjectGetPropertyData(gDev, &a, 0, NULL, &sz, &r)) { snprintf(err, n, "cannot read the sample rate"); return 1; }

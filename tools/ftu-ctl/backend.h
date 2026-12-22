@@ -12,6 +12,7 @@ extern "C" {
 
 typedef struct {
     char   name[128];
+    char   firmware[16];           // e.g. "1.5.1", empty if the driver does not report it
     double sample_rate;
     int    usb_buffer_ms;          // -1 if the driver does not expose it
     int    running;                // IO running (some app is using the device)

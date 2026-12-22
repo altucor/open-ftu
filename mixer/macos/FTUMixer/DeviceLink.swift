@@ -69,6 +69,16 @@ enum DeviceLink {
         }
     }
 
+    /// Firmware version the driver reads from the USB descriptor, e.g. "1.5.1" (nil if not reported).
+    static func firmwareVersion(_ dev: AudioObjectID) -> String? {
+        var a = addr(kAudioObjectPropertyFirmwareVersion)
+        var s: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &s) == noErr, let v = s?.takeRetainedValue() else { return nil }
+        let str = v as String
+        return str.isEmpty ? nil : str
+    }
+
     static func sampleRate(_ dev: AudioObjectID) -> Double {
         var a = addr(kAudioDevicePropertyNominalSampleRate)
         var r: Float64 = 0

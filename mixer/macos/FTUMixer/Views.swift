@@ -700,7 +700,10 @@ struct ContentView: View {
     @StateObject var model = MixerModel()
 
     private var statusText: String {
-        if model.connected { return String(format: "Connected · output latency %.1f ms", model.latencyMs) }
+        if model.connected {
+            let fw = model.firmware.map { " · firmware \($0)" } ?? ""
+            return String(format: "Connected · output latency %.1f ms", model.latencyMs) + fw
+        }
         switch model.releasedSeconds {
         case nil: return "Driver not loaded. Is it installed?"
         case let s? where s > 0: return "In use by the test tool (ftu-loopback). It comes back when the test ends."

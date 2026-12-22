@@ -83,6 +83,7 @@ static int cmd_status(ctx *c) {
     if (ftuctl_be_info(&i, c->msg, sizeof c->msg)) return be_fail(c);
     double r = i.sample_rate > 0 ? i.sample_rate : 1;
     fprintf(c->out, "device:      %s\n", i.name);
+    if (i.firmware[0]) fprintf(c->out, "firmware:    %s\n", i.firmware);
     fprintf(c->out, "sample rate: %.0f Hz\n", i.sample_rate);
     if (i.usb_buffer_ms >= 0) fprintf(c->out, "USB buffer:  %d ms\n", i.usb_buffer_ms);
     if (i.clock >= 0) fprintf(c->out, "clock:       %s (S/PDIF input: %s)\n", i.clock ? "S/PDIF" : "internal",

@@ -105,6 +105,7 @@ final class MixerModel: ObservableObject {
     @Published var clockSource = 0          // 0 internal, 1 S/PDIF
     @Published var spdifLocked = false
     @Published var latencyMs = 0.0
+    @Published var firmware: String?
     let meterStore = MeterStore()
     // Off by default: running our own stream makes the device start/stop streaming when the window
     // opens/closes, which is audible as a click. Meters still move whenever another app plays or records.
@@ -163,6 +164,7 @@ final class MixerModel: ObservableObject {
     func connect() {
         dev = DeviceLink.findDevice()
         connected = dev != nil
+        firmware = nil                      // read again from the (maybe different) unit
         updateKeepAlive()
         guard let dev else { releasedSeconds = DeviceLink.releaseSecondsLeft(); return }
         releasedSeconds = 0
@@ -193,6 +195,7 @@ final class MixerModel: ObservableObject {
         systemVolumeSilent = DeviceLink.systemVolumeSilent(dev)
         if let s = DeviceLink.getPlist(dev, kPropClockStatus) as? [String: Any] { spdifLocked = s["locked"] as? Bool ?? false }
         sampleRate = DeviceLink.sampleRate(dev)
+        if firmware == nil { firmware = DeviceLink.firmwareVersion(dev) }
         latencyMs = sampleRate > 0 ? Double(DeviceLink.outputLatencyFrames(dev)) / sampleRate * 1000 : 0
     }
 
